@@ -1,2 +1,8 @@
-// See the Electron documentation for details on how to use preload scripts:
-// https://www.electronjs.org/docs/latest/tutorial/process-model#preload-scripts
+import { contextBridge, ipcRenderer } from 'electron';
+
+contextBridge.exposeInMainWorld('electronAPI', {
+  saveSettings: (key: string, value: unknown) =>
+    ipcRenderer.invoke('save-settings', key, value),
+  loadSettings: (key: string) =>
+    ipcRenderer.invoke('load-settings', key),
+});
