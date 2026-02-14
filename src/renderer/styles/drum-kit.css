@@ -1,0 +1,39 @@
+/* Base styles for drum piece ellipses */
+.drum-piece {
+  cursor: pointer;
+  transition: filter 0.1s ease-out, transform 0.1s ease-out;
+  transform-origin: center;
+  stroke: rgba(255, 255, 255, 0.3);
+  stroke-width: 2;
+}
+
+/* Hit animation - toggled via JavaScript */
+.drum-piece.hit {
+  animation: drum-hit 200ms ease-out forwards;
+  filter:
+    brightness(calc(1 + 0.5 * var(--hit-intensity, 0)))
+    drop-shadow(
+      0 0 calc(8px * var(--hit-intensity, 0))
+      rgba(255, 255, 255, calc(0.7 * var(--hit-intensity, 0)))
+    );
+}
+
+@keyframes drum-hit {
+  0% {
+    transform: scale(calc(1 + 0.15 * var(--hit-intensity, 0)));
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Label styles for text on drum pieces */
+.drum-label {
+  font-family: var(--font-body, 'Segoe UI', sans-serif);
+  font-size: 14px;
+  font-weight: 600;
+  fill: #ffffff;
+  pointer-events: none;
+  user-select: none;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
