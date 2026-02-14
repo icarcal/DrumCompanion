@@ -2,11 +2,78 @@
 <html>
   <head>
     <meta charset="UTF-8" />
-    <title>Hello World!</title>
-
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DrumCompanion</title>
   </head>
   <body>
-    <h1>💖 Hello World!</h1>
-    <p>Welcome to your Electron application.</p>
+    <div id="app" class="app">
+      <header class="app-header">
+        <div class="title-block">
+          <p class="eyebrow">MIDI Drum Visualizer</p>
+          <h1>DrumCompanion</h1>
+          <p class="subtitle">
+            Real-time kit response with velocity-sensitive glow.
+          </p>
+        </div>
+        <div class="status-block">
+          <span class="status-label">Input</span>
+          <span id="device-status" class="status-pill" data-state="idle">
+            No device
+          </span>
+          <span id="device-name" class="status-note">
+            Select a MIDI device in Settings.
+          </span>
+        </div>
+      </header>
+
+      <main class="app-main">
+        <section class="kit-panel">
+          <div class="kit-frame">
+            <div id="kit-container" class="kit-container"></div>
+            <div id="device-overlay" class="device-overlay visible">
+              <div class="overlay-card">
+                <h2>No MIDI device connected</h2>
+                <p>Plug in your kit and choose it in Settings to begin.</p>
+                <div class="overlay-keyboard">
+                  Keyboard mode: A, S, D, J, K, L, Space, R
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <aside class="info-panel">
+          <div class="info-card">
+            <h2>Last hit</h2>
+            <p id="last-hit" class="info-value">--</p>
+            <p class="info-note">Velocity and piece name update on every note.</p>
+          </div>
+
+          <div class="info-card">
+            <h2>Quick keys</h2>
+            <ul class="key-list">
+              <li><span class="key">A</span> Kick</li>
+              <li><span class="key">S</span> Snare</li>
+              <li><span class="key">D</span> Hi-hat</li>
+              <li><span class="key">J</span> High tom</li>
+              <li><span class="key">K</span> Mid tom</li>
+              <li><span class="key">L</span> Low tom</li>
+              <li><span class="key">Space</span> Crash</li>
+              <li><span class="key">R</span> Ride</li>
+            </ul>
+          </div>
+
+          <div class="info-card">
+            <h2>Mapping tips</h2>
+            <p class="info-note">
+              Use the Learn button in Settings and hit a pad to remap notes.
+              Changes are saved automatically.
+            </p>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <div id="settings-root"></div>
   </body>
 </html>
