@@ -8,10 +8,12 @@
 - After opening a PR, update the GitHub project item status to **IN REVIEW**.
 - After a PR is merged, update the GitHub project item status to **DONE**.
 - Follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for all commit messages.
+- Spawn more agents to each task if needed
 
 ## Conventional Commits
 
 Format:
+
 ```
 <type>[optional scope]: <description>
 
@@ -21,6 +23,7 @@ Format:
 ```
 
 Types:
+
 - `feat` - new feature (MINOR version bump)
 - `fix` - bug fix (PATCH version bump)
 - `docs` - documentation only

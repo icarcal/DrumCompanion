@@ -1,8 +1,311 @@
+@import url('https://fonts.googleapis.com/css2?family=Sora:wght@300;400;600&family=Teko:wght@500;600&display=swap');
+
+:root {
+  --bg-1: #0f1a1f;
+  --bg-2: #18252c;
+  --bg-3: #27333b;
+  --panel: #111820;
+  --panel-soft: #1b252e;
+  --stroke: rgba(255, 255, 255, 0.08);
+  --text: #eef2f4;
+  --text-muted: #9fb0bb;
+  --accent: #f4b05a;
+  --accent-strong: #f08a4b;
+  --accent-soft: rgba(244, 176, 90, 0.2);
+  --good: #7bd389;
+  --warn: #f4b05a;
+  --bad: #e36b6b;
+  --font-body: 'Sora', 'Segoe UI', sans-serif;
+  --font-display: 'Teko', 'Segoe UI', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
 body {
-  font-family:
-    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial,
-    sans-serif;
-  margin: auto;
-  max-width: 38rem;
-  padding: 2rem;
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(circle at 15% 20%, #253847 0%, transparent 45%),
+    radial-gradient(circle at 80% 10%, #2a3d4a 0%, transparent 50%),
+    linear-gradient(130deg, var(--bg-1), var(--bg-2) 45%, var(--bg-3) 100%);
+  color: var(--text);
+  font-family: var(--font-body);
+  overflow: hidden;
+}
+
+.app {
+  height: 100vh;
+  padding: 32px 40px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  position: relative;
+  overflow: hidden;
+}
+
+.app::before {
+  content: '';
+  position: absolute;
+  inset: -20% -10% auto auto;
+  width: 520px;
+  height: 520px;
+  background: radial-gradient(circle, rgba(244, 176, 90, 0.18), transparent 65%);
+  filter: blur(2px);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.app-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 24px;
+  align-items: center;
+  position: relative;
+  z-index: 1;
+}
+
+.eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+  font-size: 11px;
+  margin: 0 0 6px 0;
+  color: var(--text-muted);
+}
+
+.title-block h1 {
+  font-family: var(--font-display);
+  font-size: 48px;
+  margin: 0;
+  line-height: 0.95;
+  letter-spacing: 0.5px;
+}
+
+.subtitle {
+  margin: 8px 0 0 0;
+  color: var(--text-muted);
+  max-width: 480px;
+}
+
+.status-block {
+  display: grid;
+  gap: 6px;
+  justify-items: end;
+  text-align: right;
+  margin-right: 60px;
+}
+
+.status-label {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  color: var(--text-muted);
+}
+
+.status-pill {
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--stroke);
+  color: var(--text);
+}
+
+.status-pill[data-state='ok'] {
+  background: rgba(123, 211, 137, 0.2);
+  border-color: rgba(123, 211, 137, 0.5);
+  color: var(--good);
+}
+
+.status-pill[data-state='warn'] {
+  background: rgba(244, 176, 90, 0.2);
+  border-color: rgba(244, 176, 90, 0.5);
+  color: var(--warn);
+}
+
+.status-pill[data-state='error'] {
+  background: rgba(227, 107, 107, 0.2);
+  border-color: rgba(227, 107, 107, 0.5);
+  color: var(--bad);
+}
+
+.status-note {
+  color: var(--text-muted);
+  font-size: 12px;
+  max-width: 240px;
+}
+
+.app-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(260px, 0.8fr);
+  gap: 28px;
+  align-items: start;
+  position: relative;
+  z-index: 1;
+  overflow: hidden;
+  flex: 1;
+  min-height: 0;
+}
+
+.kit-panel {
+  width: 100%;
+}
+
+.kit-frame {
+  position: relative;
+  background: linear-gradient(160deg, #0c1218, #141c24 45%, #111820);
+  border-radius: 24px;
+  border: 1px solid var(--stroke);
+  padding: 20px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+.kit-container {
+  width: 100%;
+  height: 100%;
+  min-height: 420px;
+  aspect-ratio: 5 / 4;
+}
+
+.device-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(6, 9, 12, 0.55);
+  backdrop-filter: blur(3px);
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  pointer-events: none;
+}
+
+.device-overlay.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.overlay-card {
+  background: rgba(17, 24, 32, 0.9);
+  border: 1px solid var(--stroke);
+  border-radius: 18px;
+  padding: 24px 28px;
+  text-align: center;
+  max-width: 320px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+
+.overlay-card h2 {
+  margin: 0 0 8px 0;
+  font-size: 20px;
+}
+
+.overlay-card p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.overlay-keyboard {
+  margin-top: 14px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.info-panel {
+  display: grid;
+  gap: 18px;
+  overflow-y: auto;
+  max-height: 100%;
+}
+
+.info-card {
+  padding: 18px 20px;
+  background: linear-gradient(160deg, var(--panel), var(--panel-soft));
+  border-radius: 18px;
+  border: 1px solid var(--stroke);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25);
+}
+
+.info-card h2 {
+  margin: 0 0 8px 0;
+  font-size: 18px;
+  font-family: var(--font-display);
+  letter-spacing: 0.4px;
+}
+
+.info-value {
+  font-size: 22px;
+  margin: 0 0 6px 0;
+  color: var(--accent);
+}
+
+.info-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.key-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.key-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  border: 1px solid var(--stroke);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+@media (max-width: 1080px) {
+  .app-main {
+    grid-template-columns: 1fr;
+  }
+
+  .status-block {
+    justify-items: start;
+    text-align: left;
+  }
+}
+
+@media (max-width: 720px) {
+  .app {
+    padding: 24px;
+  }
+
+  .app-header {
+    grid-template-columns: 1fr;
+  }
+
+  .title-block h1 {
+    font-size: 40px;
+  }
 }
