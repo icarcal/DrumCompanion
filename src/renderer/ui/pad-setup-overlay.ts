@@ -15,6 +15,7 @@ export class PadSetupOverlay {
   private card: HTMLElement | null = null;
   private opened = false;
   private disconnected = false;
+  private lastPiece: DrumPieceId | null | undefined;
   private lastNote: number | null = null;
   private completeCb: ((map: PadMap) => void) | null = null;
 
@@ -24,8 +25,11 @@ export class PadSetupOverlay {
   ) {}
 
   open(): void {
+    this.card?.remove();
     this.state = initialSetup();
     this.lastNote = null;
+    this.disconnected = false;
+    this.lastPiece = undefined;
     this.opened = true;
     this.card = document.createElement('div');
     this.card.className = 'pad-setup';
@@ -37,6 +41,7 @@ export class PadSetupOverlay {
     this.opened = false;
     this.card?.remove();
     this.card = null;
+    this.lastPiece = undefined;
     this.onHighlight(null);
   }
 
@@ -61,11 +66,14 @@ export class PadSetupOverlay {
 
   handleControl(controller: number, value: number): void {
     if (!this.opened) return;
-    this.dispatch({ type: 'control', controller, value });
+    // Control events change nothing visible, so skip the re-render.
+    this.state = reduceSetup(this.state, { type: 'control', controller, value });
   }
 
   private dispatch(event: SetupEvent): void {
-    this.state = reduceSetup(this.state, event);
+    const next = reduceSetup(this.state, event);
+    if (next === this.state) return;
+    this.state = next;
     if (this.state.done) {
       const result = setupResult(this.state);
       this.close();
@@ -126,6 +134,10 @@ export class PadSetupOverlay {
     actions.appendChild(cancel);
     card.appendChild(actions);
 
-    this.onHighlight(step.hit.piece.startsWith('hihat-') ? 'hihat-closed' : step.hit.piece);
+    const piece = step.hit.piece.startsWith('hihat-') ? 'hihat-closed' : step.hit.piece;
+    if (piece !== this.lastPiece) {
+      this.lastPiece = piece;
+      this.onHighlight(piece);
+    }
   }
 }

@@ -78,4 +78,52 @@ describe('PadSetupOverlay', () => {
     overlay.setDisconnected(false);
     expect(root.textContent).not.toContain('Kit disconnected');
   });
+
+  it('Back and Redo buttons are wired', () => {
+    const { root, overlay } = make();
+    overlay.handleNote(36);
+    btn(root, 'Back')!.click();
+    expect(root.textContent).toContain('Step 1 of 14');
+    overlay.handleNote(36);
+    btn(root, 'Redo')!.click();
+    expect(root.textContent).toContain('Step 1 of 14');
+  });
+
+  it('close() calls onHighlight(null)', () => {
+    const { overlay, onHighlight } = make();
+    overlay.close();
+    expect(onHighlight).toHaveBeenLastCalledWith(null);
+  });
+
+  it('CC on a non-hi-hat step causes no re-render and no onHighlight', () => {
+    const { root, overlay, onHighlight } = make();
+    const card = root.querySelector('.pad-setup')!;
+    const child = card.firstElementChild;
+    onHighlight.mockClear();
+    overlay.handleControl(4, 100);
+    expect(onHighlight).not.toHaveBeenCalled();
+    expect(card.firstElementChild).toBe(child);
+  });
+
+  it('CC on a hi-hat step does not re-fire onHighlight or re-render', () => {
+    const { root, overlay, onHighlight } = make();
+    overlay.handleNote(36);
+    overlay.handleNote(38);
+    btn(root, 'Skip')!.click();
+    const card = root.querySelector('.pad-setup')!;
+    const child = card.firstElementChild;
+    onHighlight.mockClear();
+    overlay.handleControl(4, 120);
+    overlay.handleControl(4, 119);
+    expect(onHighlight).not.toHaveBeenCalled();
+    expect(card.firstElementChild).toBe(child);
+  });
+
+  it('open() twice keeps one card and resets disconnected', () => {
+    const { root, overlay } = make();
+    overlay.setDisconnected(true);
+    overlay.open();
+    expect(root.querySelectorAll('.pad-setup').length).toBe(1);
+    expect(root.textContent).not.toContain('Kit disconnected');
+  });
 });

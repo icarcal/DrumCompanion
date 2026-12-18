@@ -103,7 +103,8 @@ export function reduceSetup(state: SetupState, event: SetupEvent): SetupState {
       if (state.index === 0) return state;
       return { ...state, index: state.index - 1, pending: null, done: false };
     case 'redo': {
-      if (state.pending || state.index === 0) return { ...state, pending: null };
+      if (state.index === 0) return state.pending ? { ...state, pending: null } : state;
+      if (state.pending) return { ...state, pending: null };
       const index = state.index - 1;
       const hit = SETUP_STEPS[index].hit;
       const assigned = new Map(state.assigned);
@@ -111,11 +112,14 @@ export function reduceSetup(state: SetupState, event: SetupEvent): SetupState {
       const next: SetupState = { ...state, index, assigned, pending: null, done: false };
       if (index === CLOSED_STEP) next.closedValue = null;
       if (index === OPEN_STEP) next.openValue = null;
+      if (next.closedValue === null && next.openValue === null) next.hihatController = null;
       return withDirection(next);
     }
     case 'control': {
       if (state.index !== CLOSED_STEP && state.index !== OPEN_STEP) return state;
       if (state.hihatController !== null && state.hihatController !== event.controller) return state;
+      const prev = state.index === CLOSED_STEP ? state.closedValue : state.openValue;
+      if (prev === event.value && state.hihatController === event.controller) return state;
       const next: SetupState = { ...state, hihatController: event.controller };
       if (state.index === CLOSED_STEP) next.closedValue = event.value;
       else next.openValue = event.value;
