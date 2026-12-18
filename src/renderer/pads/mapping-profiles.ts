@@ -60,12 +60,16 @@ export function deleteProfile(profiles: MappingProfile[], id: string): MappingPr
   return profiles.filter((p) => p.id !== id);
 }
 
-/** `name` if free, else `name (2)`, `name (3)`, … (case-insensitive). */
+/**
+ * `name` if free, else `name (2)`, `name (3)`, … (case-insensitive). The result never exceeds
+ * MAX_NAME_LENGTH: a long base is shortened so the counter always fits.
+ */
 export function uniqueName(profiles: MappingProfile[], name: string): string {
-  const base = name.trim();
+  const base = name.trim().slice(0, MAX_NAME_LENGTH).trim();
   if (!profiles.some((p) => sameName(p.name, base))) return base;
   for (let n = 2; ; n += 1) {
-    const candidate = `${base} (${n})`;
+    const suffix = ` (${n})`;
+    const candidate = `${base.slice(0, MAX_NAME_LENGTH - suffix.length).trimEnd()}${suffix}`;
     if (!profiles.some((p) => sameName(p.name, candidate))) return candidate;
   }
 }

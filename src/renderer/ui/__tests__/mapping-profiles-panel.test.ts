@@ -211,6 +211,17 @@ describe('MappingProfilesPanel', () => {
     expect(q<HTMLSelectElement>(container, 'select.profile-select').value).toBe(list[1].id);
   });
 
+  it('import of a long colliding name keeps the counter inside the length limit', async () => {
+    const profiles = seed('M'.repeat(59));
+    const { container, onChange } = setup(profiles);
+    await importFile(container, JSON.stringify(exportProfile(profiles[0])));
+    expect(onChange).toHaveBeenCalled();
+    const list: MappingProfile[] = onChange.mock.calls[0][0];
+    expect(list).toHaveLength(2);
+    expect(list[1].name.endsWith(' (2)')).toBe(true);
+    expect(list[1].name.length).toBeLessThanOrEqual(60);
+  });
+
   it('import clicks the hidden file input from the Import button', () => {
     const { container } = setup();
     const input = q<HTMLInputElement>(container, 'input.profile-import-file');

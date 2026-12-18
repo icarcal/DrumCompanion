@@ -267,7 +267,7 @@ export class PresetsTab {
     }
     const parsed = parseImportedLook(text);
     if ('error' in parsed) return this.fail(parsed.error);
-    const r = addPreset(this.presets, uniquePresetName(this.presets, parsed.name).slice(0, MAX_PRESET_NAME_LENGTH), parsed.look, this.now());
+    const r = addPreset(this.presets, uniquePresetName(this.presets, parsed.name), parsed.look, this.now());
     if ('error' in r) return this.fail(r.error);
     this.error = '';
     this.mode = 'idle';

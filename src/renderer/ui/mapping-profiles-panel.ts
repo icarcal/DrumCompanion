@@ -327,7 +327,7 @@ export class MappingProfilesPanel {
     if ('error' in parsed) return this.fail(parsed.error);
     const map = deserializePadMap(parsed.padMap);
     if (!map) return this.fail('The mapping in that file is invalid.');
-    const r = addProfile(this.profiles, uniqueName(this.profiles, parsed.name).slice(0, MAX_NAME_LENGTH), map, this.now());
+    const r = addProfile(this.profiles, uniqueName(this.profiles, parsed.name), map, this.now());
     if ('error' in r) return this.fail(r.error);
     this.error = '';
     this.selectedId = r.profile.id;

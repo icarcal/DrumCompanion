@@ -109,6 +109,15 @@ describe('uniqueName', () => {
     const b = added(a.profiles, 'Kit (2)');
     expect(uniqueName(b.profiles, 'Kit')).toBe('Kit (3)');
   });
+  it('trims a long base name so the counter always fits the length limit', () => {
+    const long = 'L'.repeat(MAX_NAME_LENGTH - 2);
+    const a = added([], long);
+    const name = uniqueName(a.profiles, long);
+    expect(name.length).toBeLessThanOrEqual(MAX_NAME_LENGTH);
+    expect(name.endsWith(' (2)')).toBe(true);
+    expect(addProfile(a.profiles, name, MAP, 2).ok).toBe(true);
+    expect(uniqueName([], 'x'.repeat(MAX_NAME_LENGTH + 10))).toHaveLength(MAX_NAME_LENGTH);
+  });
 });
 
 describe('serializeProfiles / parseProfiles', () => {

@@ -96,6 +96,14 @@ describe('uniquePresetName', () => {
     expect(uniquePresetName([], ' Fresh ')).toBe('Fresh');
     expect(uniquePresetName(a.presets, 'LOOK')).toBe('LOOK (3)');
   });
+  it('trims a long base name so the counter always fits the length limit', () => {
+    const long = 'L'.repeat(MAX_PRESET_NAME_LENGTH - 1);
+    const a = added([], long);
+    const name = uniquePresetName(a.presets, long);
+    expect(name.length).toBeLessThanOrEqual(MAX_PRESET_NAME_LENGTH);
+    expect(name.endsWith(' (2)')).toBe(true);
+    expect(addPreset(a.presets, name, BLUE, 2).ok).toBe(true);
+  });
 });
 
 describe('serialize / parse', () => {

@@ -66,12 +66,16 @@ export function deletePreset(presets: UserLookPreset[], id: string): UserLookPre
   return presets.filter((p) => p.id !== id);
 }
 
-/** `name` if free, else `name (2)`, `name (3)`, … (case-insensitive). */
+/**
+ * `name` if free, else `name (2)`, `name (3)`, … (case-insensitive). The result never exceeds
+ * MAX_PRESET_NAME_LENGTH: a long base is shortened so the counter always fits.
+ */
 export function uniquePresetName(presets: UserLookPreset[], name: string): string {
-  const base = name.trim();
+  const base = name.trim().slice(0, MAX_PRESET_NAME_LENGTH).trim();
   if (!presets.some((p) => sameName(p.name, base))) return base;
   for (let n = 2; ; n += 1) {
-    const candidate = `${base} (${n})`;
+    const suffix = ` (${n})`;
+    const candidate = `${base.slice(0, MAX_PRESET_NAME_LENGTH - suffix.length).trimEnd()}${suffix}`;
     if (!presets.some((p) => sameName(p.name, candidate))) return candidate;
   }
 }
