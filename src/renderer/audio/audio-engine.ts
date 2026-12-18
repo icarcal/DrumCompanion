@@ -26,6 +26,15 @@ export interface AudioEngine {
   currentCredits(): string | null;
   /** Audio output latency the browser reports (base + output), in ms; null before audio starts. */
   outputLatencyMs(): number | null;
+  /** Route output to a device id; null or 'default' is the system default. Rejects if the device is unavailable. */
+  setOutputDevice(deviceId: string | null): Promise<void>;
+  /** Audio output devices, without the Default/Communications duplicates. */
+  listOutputDevices(): Promise<OutputDevice[]>;
+}
+
+export interface OutputDevice {
+  id: string;
+  label: string;
 }
 
 export const MAX_VOICES_PER_SOUND = 8;
@@ -43,6 +52,9 @@ interface Voice {
   fading: boolean;
 }
 
+/** AudioContext.setSinkId is not in this TS lib yet. */
+type SinkContext = AudioContext & { setSinkId(id: string): Promise<void> };
+
 const seg = (path: string) => path.split('/').map(encodeURIComponent).join('/');
 
 export class WebAudioEngine implements AudioEngine {
@@ -55,13 +67,24 @@ export class WebAudioEngine implements AudioEngine {
   private rr: RoundRobin = createRoundRobin();
   private voices = new Map<SoundKey, Voice[]>();
   private loadSeq = 0;
+  private outputDeviceId: string | null = null;
 
   constructor(ctx?: AudioContext, private fetchFn: typeof fetch = (...a) => fetch(...a)) {
     this.ctx = ctx ?? null;
   }
 
   private ensureCtx(): AudioContext {
-    if (!this.ctx) this.ctx = new AudioContext({ latencyHint: 'interactive' });
+    if (!this.ctx) {
+      // latencyHint 0 asks for the smallest buffer the device allows. 'interactive' left some
+      // outputs (e.g. S/PDIF) at 42 ms where 0 gets 12 ms; 0 was never worse in measurements.
+      this.ctx = new AudioContext({ latencyHint: 0 });
+      if (this.outputDeviceId) {
+        // Context exists now: apply the remembered device; on failure stay on the default.
+        (this.ctx as SinkContext).setSinkId(this.outputDeviceId).catch(() => {
+          this.outputDeviceId = null;
+        });
+      }
+    }
     if (!this.master) {
       this.master = this.ctx.createGain();
       this.master.gain.value = this.masterVolume;
@@ -74,6 +97,27 @@ export class WebAudioEngine implements AudioEngine {
     if (!this.ctx) return null;
     const seconds = (this.ctx.baseLatency ?? 0) + (this.ctx.outputLatency ?? 0);
     return Number.isFinite(seconds) ? seconds * 1000 : null;
+  }
+
+  async setOutputDevice(deviceId: string | null): Promise<void> {
+    const id = deviceId && deviceId !== 'default' ? deviceId : null;
+    this.outputDeviceId = id;
+    if (!this.ctx) return;
+    try {
+      await (this.ctx as SinkContext).setSinkId(id ?? '');
+    } catch (e) {
+      this.outputDeviceId = null;
+      await (this.ctx as SinkContext).setSinkId('').catch(() => {});
+      throw e instanceof Error ? e : new Error(String(e));
+    }
+  }
+
+  async listOutputDevices(): Promise<OutputDevice[]> {
+    const all = await navigator.mediaDevices.enumerateDevices();
+    const outputs = all.filter(
+      (d) => d.kind === 'audiooutput' && d.deviceId !== 'default' && d.deviceId !== 'communications',
+    );
+    return outputs.map((d, i) => ({ id: d.deviceId, label: d.label || `Output device ${i + 1}` }));
   }
 
   currentKitId(): string | null {

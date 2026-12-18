@@ -234,3 +234,84 @@ describe('WebAudioEngine', () => {
     expect(engine.currentCredits()).toBeNull();
   });
 });
+
+describe('output device', () => {
+  const g = globalThis as unknown as Record<string, unknown>;
+  const origAC = g.AudioContext;
+  const origNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  afterEach(() => {
+    g.AudioContext = origAC;
+    if (origNav) Object.defineProperty(globalThis, 'navigator', origNav);
+  });
+
+  class SinkCtx extends FakeCtx {
+    static last: SinkCtx | null = null;
+    static opts: unknown;
+    sinkCalls: string[] = [];
+    failIds = new Set<string>();
+    constructor(opts?: unknown) { super(); SinkCtx.last = this; SinkCtx.opts = opts; }
+    setSinkId = jest.fn(async (id: string) => {
+      this.sinkCalls.push(id);
+      if (this.failIds.has(id)) throw new Error('gone');
+    });
+  }
+
+  it('creates the context asking for the smallest buffer (latencyHint 0)', async () => {
+    g.AudioContext = SinkCtx;
+    const engine = new WebAudioEngine(undefined, makeFetch().fn);
+    await engine.loadKit('a');
+    expect(SinkCtx.opts).toEqual({ latencyHint: 0 });
+  });
+
+  it('applies a remembered device when the context is created', async () => {
+    g.AudioContext = SinkCtx;
+    const engine = new WebAudioEngine(undefined, makeFetch().fn);
+    await engine.setOutputDevice('dev1');
+    await engine.loadKit('a');
+    expect(SinkCtx.last!.sinkCalls).toEqual(['dev1']);
+  });
+
+  it('does not call setSinkId at creation for the default device', async () => {
+    g.AudioContext = SinkCtx;
+    const engine = new WebAudioEngine(undefined, makeFetch().fn);
+    await engine.setOutputDevice(null);
+    await engine.loadKit('a');
+    expect(SinkCtx.last!.sinkCalls).toEqual([]);
+  });
+
+  it('switches a live context; null and "default" map to the system default', async () => {
+    const ctx = new SinkCtx();
+    const engine = new WebAudioEngine(ctx as unknown as AudioContext, makeFetch().fn);
+    await engine.setOutputDevice('dev2');
+    await engine.setOutputDevice(null);
+    await engine.setOutputDevice('default');
+    expect(ctx.sinkCalls).toEqual(['dev2', '', '']);
+  });
+
+  it('falls back to default and rejects when the device is gone', async () => {
+    const ctx = new SinkCtx();
+    ctx.failIds.add('dead');
+    const engine = new WebAudioEngine(ctx as unknown as AudioContext, makeFetch().fn);
+    await expect(engine.setOutputDevice('dead')).rejects.toThrow();
+    expect(ctx.sinkCalls).toEqual(['dead', '']);
+  });
+
+  it('listOutputDevices keeps audiooutput, drops Default/Communications, names blanks', async () => {
+    const devices = [
+      { kind: 'audioinput', deviceId: 'mic', label: 'Mic' },
+      { kind: 'audiooutput', deviceId: 'default', label: 'Default - Speakers' },
+      { kind: 'audiooutput', deviceId: 'communications', label: 'Communications - Speakers' },
+      { kind: 'audiooutput', deviceId: 'a', label: 'Speakers' },
+      { kind: 'audiooutput', deviceId: 'b', label: '' },
+    ];
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { mediaDevices: { enumerateDevices: jest.fn(async () => devices) } },
+    });
+    const engine = new WebAudioEngine(new FakeCtx() as unknown as AudioContext, makeFetch().fn);
+    expect(await engine.listOutputDevices()).toEqual([
+      { id: 'a', label: 'Speakers' },
+      { id: 'b', label: 'Output device 2' },
+    ]);
+  });
+});
