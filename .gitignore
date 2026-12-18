@@ -8,3 +8,5 @@ Thumbs.db
 .claude/settings.local.json
 .superpowers/
 kits/
+tools/
+native/bin/
