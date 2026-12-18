@@ -194,6 +194,9 @@ const parseSoundSettings = (data: unknown): SoundSettingsValues => {
 	if (!data || typeof data !== 'object') return values;
 	const d = data as Record<string, unknown>;
 	if (typeof d.kitId === 'string') values.kitId = d.kitId;
+	if (typeof d.outputDeviceId === 'string' && d.outputDeviceId !== '' && d.outputDeviceId !== 'default') {
+		values.outputDeviceId = d.outputDeviceId;
+	}
 	values.master = clamp01(d.master, values.master);
 	if (typeof d.hihatThreshold === 'number' && Number.isFinite(d.hihatThreshold)) {
 		values.hihatThreshold = Math.min(127, Math.max(0, Math.round(d.hihatThreshold)));
@@ -240,6 +243,18 @@ const loadKit = async (kitId: string): Promise<void> => {
 	}
 };
 
+const applyOutputDevice = async (deviceId: string | null): Promise<void> => {
+	try {
+		await audio.setOutputDevice(deviceId);
+		soundSettings?.setError(null);
+	} catch {
+		soundSettings?.setError('Could not switch to that output device; using the system default.');
+	}
+	// The readout must reflect the new device, not the previous one.
+	latencyMeter.reset();
+	latencyChip?.show(null);
+};
+
 const setupSound = async (): Promise<void> => {
 	let kits: KitInfo[] = [];
 	let listError: string | null = null;
@@ -252,19 +267,22 @@ const setupSound = async (): Promise<void> => {
 	const initialKit = kits.find((k) => k.id === soundValues.kitId) ?? kits[0];
 	if (initialKit) soundValues.kitId = initialKit.id;
 
-	soundSettings = new SoundSettings(soundContainer, kits, soundValues);
+	soundSettings = new SoundSettings(soundContainer, kits, soundValues, () => audio.listOutputDevices());
 	soundSettings.render();
 	soundSettings.setError(listError);
 	soundSettings.onRunSetup(() => openSetup());
 	soundSettings.onChange((values) => {
 		const kitChanged = values.kitId !== soundValues.kitId;
+		const deviceChanged = values.outputDeviceId !== soundValues.outputDeviceId;
 		soundValues = values;
 		applyVolumes(values);
 		saveSoundSettingsSoon();
+		if (deviceChanged) void applyOutputDevice(values.outputDeviceId);
 		if (kitChanged && values.kitId) void loadKit(values.kitId);
 	});
 
 	applyVolumes(soundValues);
+	if (soundValues.outputDeviceId) await applyOutputDevice(soundValues.outputDeviceId);
 	if (!initialKit) return; // No kits: SoundSettings shows the fetch-kits message; skip audio.
 	await loadKit(initialKit.id);
 };

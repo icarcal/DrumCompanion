@@ -26,7 +26,7 @@ afterEach(() => {
 
 describe('SoundSettings', () => {
   it('has the default values', () => {
-    expect(DEFAULT_SOUND_SETTINGS).toEqual({ kitId: null, master: 0.8, pieces: {}, hihatThreshold: 64 });
+    expect(DEFAULT_SOUND_SETTINGS).toEqual({ kitId: null, master: 0.8, pieces: {}, hihatThreshold: 64, outputDeviceId: null });
   });
 
   it('lists kits in picker', () => {
@@ -121,5 +121,91 @@ describe('SoundSettings', () => {
     settings.setError('boom');
     settings.render();
     expect(container.querySelector('.sound-error')!.textContent).toBe('boom');
+  });
+});
+
+describe('SoundSettings output device', () => {
+  const DEVICES = [
+    { id: 'a', label: 'Speakers' },
+    { id: 'b', label: 'Headphones' },
+  ];
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  async function setupDev(outputDeviceId: string | null = null, devices = DEVICES) {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const list = jest.fn(async () => devices);
+    const settings = new SoundSettings(container, KITS, { ...DEFAULT_SOUND_SETTINGS, pieces: {}, outputDeviceId }, list);
+    settings.render();
+    const onChange = jest.fn();
+    settings.onChange(onChange);
+    await flush();
+    const select = () => container.querySelector<HTMLSelectElement>('select.output-select')!;
+    return { container, settings, onChange, list, select };
+  }
+
+  it('lists System default first, then devices, with a hint', async () => {
+    const { container, select } = await setupDev();
+    expect(Array.from(select().options).map((o) => [o.value, o.textContent])).toEqual([
+      ['default', 'System default'],
+      ['a', 'Speakers'],
+      ['b', 'Headphones'],
+    ]);
+    expect(container.querySelector('.output-hint')!.textContent).toBe(
+      'Pick the device you listen on. Wired headphones or a fast output lower the delay; watch the Latency readout.',
+    );
+  });
+
+  it('emits outputDeviceId on change (null for default)', async () => {
+    const { select, onChange } = await setupDev();
+    select().value = 'b';
+    select().dispatchEvent(new Event('change'));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ outputDeviceId: 'b' }));
+    select().value = 'default';
+    select().dispatchEvent(new Event('change'));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ outputDeviceId: null }));
+  });
+
+  it('selects the saved device when present', async () => {
+    const { select, container } = await setupDev('b');
+    expect(select().value).toBe('b');
+    expect(container.querySelector<HTMLElement>('.output-missing')!.hidden).toBe(true);
+  });
+
+  it('shows System default and a note when the saved device is missing', async () => {
+    const { select, container } = await setupDev('gone');
+    expect(select().value).toBe('default');
+    const note = container.querySelector<HTMLElement>('.output-missing')!;
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toBe('Saved device not connected');
+  });
+
+  it('refreshes on devicechange', async () => {
+    const devices: { id: string; label: string }[] = [...DEVICES];
+    const target = new EventTarget();
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: target });
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const settings = new SoundSettings(container, KITS, { ...DEFAULT_SOUND_SETTINGS, pieces: {}, outputDeviceId: 'c' }, async () => [...devices]);
+    settings.render();
+    await flush();
+    expect(container.querySelector<HTMLElement>('.output-missing')!.hidden).toBe(false);
+    devices.push({ id: 'c', label: 'USB' });
+    target.dispatchEvent(new Event('devicechange'));
+    await flush();
+    const select = container.querySelector<HTMLSelectElement>('select.output-select')!;
+    expect(select.options).toHaveLength(4);
+    expect(select.value).toBe('c');
+    expect(container.querySelector<HTMLElement>('.output-missing')!.hidden).toBe(true);
+    delete (navigator as unknown as Record<string, unknown>).mediaDevices;
+  });
+
+  it('keeps System default only when listing fails', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const settings = new SoundSettings(container, KITS, { ...DEFAULT_SOUND_SETTINGS, pieces: {} }, async () => { throw new Error('x'); });
+    settings.render();
+    await flush();
+    expect(container.querySelectorAll('select.output-select option')).toHaveLength(1);
   });
 });

@@ -1,4 +1,4 @@
-import type { LoadProgress } from '../audio/audio-engine';
+import type { LoadProgress, OutputDevice } from '../audio/audio-engine';
 import { DRUM_PIECES } from '../drums/drum-map';
 import type { DrumPieceId } from '../drums/drum-types';
 import type { KitInfo } from '../../main/kit-protocol';
@@ -8,6 +8,8 @@ export interface SoundSettingsValues {
   master: number;
   pieces: Partial<Record<DrumPieceId, number>>;
   hihatThreshold: number;
+  /** Output device id; null is the system default. */
+  outputDeviceId: string | null;
 }
 
 export const DEFAULT_SOUND_SETTINGS: SoundSettingsValues = {
@@ -15,6 +17,7 @@ export const DEFAULT_SOUND_SETTINGS: SoundSettingsValues = {
   master: 0.8,
   pieces: {},
   hihatThreshold: 64,
+  outputDeviceId: null,
 };
 
 /** Kit picker, volumes, hi-hat threshold, load status, credits and the pad-setup button. */
@@ -24,12 +27,17 @@ export class SoundSettings {
   private runSetupCb: (() => void) | null = null;
   private readonly loadingEl = SoundSettings.status('sound-loading');
   private readonly errorEl = SoundSettings.status('sound-error');
+  private readonly outputSelect = document.createElement('select');
+  private readonly outputMissingEl = SoundSettings.status('output-missing');
+  private readonly onDeviceChange = (): void => void this.refreshDevices();
+  private devices: OutputDevice[] = [];
   private readonly creditsEl = SoundSettings.status('sound-credits');
 
   constructor(
     private readonly container: HTMLElement,
     private readonly kits: KitInfo[],
     values: SoundSettingsValues,
+    private readonly listDevices: () => Promise<OutputDevice[]> = async () => [],
   ) {
     this.values = { ...values, pieces: { ...values.pieces } };
   }
@@ -70,6 +78,23 @@ export class SoundSettings {
     }
     root.append(this.loadingEl, this.errorEl);
 
+    this.outputSelect.className = 'output-select';
+    this.outputSelect.addEventListener('change', () => {
+      this.values.outputDeviceId = this.outputSelect.value === 'default' ? null : this.outputSelect.value;
+      this.updateOutputSelect();
+      this.emit();
+    });
+    const hint = document.createElement('p');
+    hint.className = 'output-hint';
+    hint.textContent =
+      'Pick the device you listen on. Wired headphones or a fast output lower the delay; watch the Latency readout.';
+    this.outputMissingEl.textContent = 'Saved device not connected';
+    root.append(this.row('Output device', this.outputSelect), hint, this.outputMissingEl);
+    this.updateOutputSelect();
+    navigator.mediaDevices?.removeEventListener?.('devicechange', this.onDeviceChange);
+    navigator.mediaDevices?.addEventListener?.('devicechange', this.onDeviceChange);
+    void this.refreshDevices();
+
     root.appendChild(
       this.row(
         'Master volume',
@@ -108,6 +133,30 @@ export class SoundSettings {
 
     root.appendChild(this.creditsEl);
     this.container.replaceChildren(root);
+  }
+
+  private async refreshDevices(): Promise<void> {
+    try {
+      this.devices = await this.listDevices();
+    } catch {
+      this.devices = [];
+    }
+    this.updateOutputSelect();
+  }
+
+  private updateOutputSelect(): void {
+    const saved = this.values.outputDeviceId;
+    const known = saved !== null && this.devices.some((d) => d.id === saved);
+    const options = [{ id: 'default', label: 'System default' }, ...this.devices].map((d) => {
+      const option = document.createElement('option');
+      option.value = d.id;
+      option.textContent = d.label;
+      return option;
+    });
+    this.outputSelect.replaceChildren(...options);
+    this.outputSelect.value = known ? saved : 'default';
+    // Only claim "not connected" once the device list has loaded.
+    this.outputMissingEl.hidden = saved === null || known || this.devices.length === 0;
   }
 
   setLoading(p: LoadProgress | null): void {
