@@ -1,17 +1,36 @@
-import { PadMap } from './pad-types';
-import { deserializePadMap, serializePadMap } from './resolve-hit';
+import { DRUM_PIECE_IDS, DrumMap, DrumPieceId } from '../drums/drum-types';
+import { PadHit, PadMap, PadZone } from './pad-types';
 
-const KEY = 'drumcompanion.padMap';
+const ZONES: PadZone[] = ['head', 'rim', 'bell', 'edge'];
 
-export function loadPadMap(): PadMap | null {
-  try {
-    const raw = localStorage.getItem(KEY);
-    return raw === null ? null : deserializePadMap(JSON.parse(raw));
-  } catch {
-    return null;
-  }
+export function serializePadMap(map: PadMap): unknown {
+  return {
+    notes: Array.from(map.notes.entries()),
+    hihatController: map.hihatController,
+    hihatInverted: map.hihatInverted,
+  };
 }
 
-export function savePadMap(map: PadMap): void {
-  localStorage.setItem(KEY, JSON.stringify(serializePadMap(map)));
+export function deserializePadMap(data: unknown): PadMap | null {
+  if (typeof data !== 'object' || data === null) return null;
+  const d = data as Record<string, unknown>;
+  if (!Array.isArray(d.notes)) return null;
+  const notes = new Map<number, PadHit>();
+  for (const entry of d.notes) {
+    if (!Array.isArray(entry) || entry.length !== 2) return null;
+    const [note, hit] = entry as [unknown, unknown];
+    if (typeof note !== 'number' || typeof hit !== 'object' || hit === null) return null;
+    const { piece, zone } = hit as Record<string, unknown>;
+    if (!(DRUM_PIECE_IDS as readonly unknown[]).includes(piece) || !ZONES.includes(zone as PadZone)) return null;
+    notes.set(note, { piece: piece as DrumPieceId, zone: zone as PadZone });
+  }
+  const ctrl: unknown = d.hihatController ?? null;
+  if (ctrl !== null && typeof ctrl !== 'number') return null;
+  return { notes, hihatController: ctrl as number | null, hihatInverted: d.hihatInverted === true };
+}
+
+export function padMapFromDrumMap(map: DrumMap): PadMap {
+  const notes = new Map<number, PadHit>();
+  map.noteToPiece.forEach((piece, note) => notes.set(note, { piece, zone: 'head' }));
+  return { notes, hihatController: null, hihatInverted: false };
 }

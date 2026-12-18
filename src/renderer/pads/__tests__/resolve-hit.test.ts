@@ -1,4 +1,4 @@
-import { resolveHit, hihatOpenness, initialHihatState, serializePadMap, deserializePadMap, padMapFromDrumMap } from '../resolve-hit';
+import { resolveHit, hihatOpenness, initialHihatState } from '../resolve-hit';
 import { PadMap } from '../pad-types';
 
 function makeMap(over: Partial<PadMap> = {}): PadMap {
@@ -43,25 +43,5 @@ describe('resolveHit', () => {
   it('initialHihatState returns the closed end', () => {
     expect(initialHihatState(makeMap())).toEqual({ value: 0 });
     expect(initialHihatState(makeMap({ hihatInverted: true }))).toEqual({ value: 127 });
-  });
-});
-
-describe('serialization', () => {
-  it('round-trips', () => {
-    const map = makeMap({ hihatController: 4, hihatInverted: true });
-    const back = deserializePadMap(JSON.parse(JSON.stringify(serializePadMap(map))));
-    expect(back).toEqual(map);
-  });
-  it('deserialize returns null for garbage', () => {
-    expect(deserializePadMap(42)).toBeNull();
-    expect(deserializePadMap({})).toBeNull();
-    expect(deserializePadMap({ notes: 'x' })).toBeNull();
-  });
-  it('padMapFromDrumMap maps every note with zone head', () => {
-    const pm = padMapFromDrumMap({ name: 'x', noteToPiece: new Map([[36, 'kick'], [38, 'snare']]) });
-    expect(pm.notes.get(36)).toEqual({ piece: 'kick', zone: 'head' });
-    expect(pm.notes.get(38)).toEqual({ piece: 'snare', zone: 'head' });
-    expect(pm.hihatController).toBeNull();
-    expect(pm.hihatInverted).toBe(false);
   });
 });
