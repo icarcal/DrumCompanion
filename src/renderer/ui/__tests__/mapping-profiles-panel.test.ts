@@ -235,4 +235,48 @@ describe('MappingProfilesPanel', () => {
     expect(q(container, '.profile-error').textContent).not.toBe('');
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it('setModified re-renders only when the state changes', () => {
+    const profiles = seed('A');
+    const { container, panel } = setup(profiles, MAP2, profiles[0].id);
+    panel.setModified(true);
+    const node = q(container, '.mapping-profiles');
+    panel.setModified(true);
+    expect(q(container, '.mapping-profiles')).toBe(node);
+    panel.setModified(false);
+    expect(q(container, '.mapping-profiles')).not.toBe(node);
+  });
+
+  it('keeps focus and caret in the name field across a re-render', () => {
+    const profiles = seed('A');
+    const { container, panel } = setup(profiles, MAP2, profiles[0].id);
+    click(container, 'button.profile-save-new');
+    const input = q<HTMLInputElement>(container, 'input.profile-name');
+    input.value = 'Hello';
+    input.dispatchEvent(new Event('input'));
+    input.setSelectionRange(2, 2);
+    panel.setModified(true);
+    const after = q<HTMLInputElement>(container, 'input.profile-name');
+    expect(document.activeElement).toBe(after);
+    expect(after.value).toBe('Hello');
+    expect(after.selectionStart).toBe(2);
+  });
+
+  it('shows a notice line and clears it', () => {
+    const { container, panel } = setup();
+    panel.setNotice('Some saved profiles could not be read; a backup was kept.');
+    expect(q(container, '.profile-notice').textContent).toMatch(/backup was kept/);
+    panel.setNotice(null);
+    expect(container.querySelector('.profile-notice')).toBeNull();
+  });
+
+  it('locked mode: message shown, save/update/rename/delete/import disabled', () => {
+    const profiles = seed('A');
+    const { container, panel } = setup(profiles);
+    panel.setLocked('Profiles could not be loaded');
+    expect(q(container, '.profile-notice').textContent).toBe('Profiles could not be loaded');
+    for (const c of ['save-new', 'update', 'rename', 'delete', 'import']) {
+      expect(q<HTMLButtonElement>(container, `button.profile-${c}`).disabled).toBe(true);
+    }
+  });
 });

@@ -56,3 +56,4 @@
 .profile-active { color: #7fbf7f; }
 .profile-modified { color: #e0b050; }
 .profile-error { color: #e07070; }
+.profile-notice { color: #e0b050; font-size: 12px; }

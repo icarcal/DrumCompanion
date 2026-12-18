@@ -9,6 +9,7 @@ export interface MappingProfile {
   savedAt: number;
 }
 
+export const MAX_NAME_LENGTH = 60;
 export const EXPORT_FORMAT = 'drumcompanion-mapping';
 
 export type ProfileResult = { ok: true; profiles: MappingProfile[]; profile: MappingProfile } | { ok: false; error: string };
@@ -109,8 +110,29 @@ export function parseImportedProfile(text: string): ImportResult {
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return fail('That file is not a DrumCompanion mapping.');
   const d = data as Record<string, unknown>;
   if (d.format !== EXPORT_FORMAT || d.version !== 1) return fail('That file is not a DrumCompanion mapping.');
-  const name = typeof d.name === 'string' ? d.name.trim() : '';
+  const name = typeof d.name === 'string' ? d.name.trim().slice(0, MAX_NAME_LENGTH).trim() : '';
   if (!name) return fail('The mapping file has no name.');
   if (!deserializePadMap(d.padMap)) return fail('The mapping in that file is invalid.');
   return { ok: true, name, padMap: d.padMap };
+}
+
+export type StoredStatus = 'ok' | 'partial' | 'load-failed';
+
+/**
+ * Decides what to do with the stored profile list. `partial` means something was dropped or
+ * unreadable: `backup` holds the raw value to keep before the first overwrite. `load-failed`
+ * means the read itself failed: nothing must be saved until a later load succeeds.
+ */
+export function assessStoredProfiles(read: { failed: boolean; value?: unknown }): {
+  profiles: MappingProfile[];
+  status: StoredStatus;
+  backup: unknown;
+} {
+  if (read.failed) return { profiles: [], status: 'load-failed', backup: undefined };
+  const value = read.value;
+  if (value === null || value === undefined) return { profiles: [], status: 'ok', backup: undefined };
+  const profiles = parseProfiles(value);
+  const raw = (value as Record<string, unknown> | null)?.profiles;
+  const complete = typeof value === 'object' && Array.isArray(raw) && raw.length === profiles.length;
+  return complete ? { profiles, status: 'ok', backup: undefined } : { profiles, status: 'partial', backup: value };
 }

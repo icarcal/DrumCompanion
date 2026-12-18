@@ -1,4 +1,5 @@
 import {
+  MAX_NAME_LENGTH,
   MappingProfile,
   addProfile,
   deleteProfile,
@@ -22,6 +23,8 @@ export class MappingProfilesPanel {
   private mode: Mode = 'idle';
   private error = '';
   private nameDraft = '';
+  private notice: string | null = null;
+  private locked = false;
   private changeCb: ((profiles: MappingProfile[]) => void) | null = null;
   private loadCb: ((map: PadMap, profile: MappingProfile) => void) | null = null;
   private activeCb: ((id: string | null) => void) | null = null;
@@ -55,7 +58,23 @@ export class MappingProfilesPanel {
 
   /** The active map was edited since it was loaded/saved. */
   setModified(modified: boolean): void {
-    this.modified = modified && this.activeId !== null;
+    const next = modified && this.activeId !== null;
+    if (next === this.modified) return;
+    this.modified = next;
+    this.render();
+  }
+
+  /** One-line informational message (null clears it). */
+  setNotice(text: string | null): void {
+    this.notice = text;
+    this.render();
+  }
+
+  /** Stored profiles could not be read: show the message and disable every write action. */
+  setLocked(message: string): void {
+    this.locked = true;
+    this.notice = message;
+    this.mode = 'idle';
     this.render();
   }
 
@@ -75,6 +94,18 @@ export class MappingProfilesPanel {
   }
 
   render(): void {
+    const prev = this.container.querySelector<HTMLInputElement>('input.profile-name');
+    const refocus = prev !== null && document.activeElement === prev;
+    const caret = refocus ? [prev.selectionStart, prev.selectionEnd] : null;
+    this.build();
+    if (refocus) {
+      const next = this.container.querySelector<HTMLInputElement>('input.profile-name');
+      next?.focus();
+      if (next && caret && caret[0] !== null && caret[1] !== null) next.setSelectionRange(caret[0], caret[1]);
+    }
+  }
+
+  private build(): void {
     const root = document.createElement('div');
     root.className = 'mapping-profiles';
     const sel = this.selected();
@@ -108,17 +139,25 @@ export class MappingProfilesPanel {
       root.appendChild(tag);
     }
 
+    if (this.notice) {
+      const note = document.createElement('div');
+      note.className = 'profile-notice';
+      note.textContent = this.notice;
+      root.appendChild(note);
+    }
+
     const buttons = document.createElement('div');
     buttons.className = 'profile-buttons';
     const has = sel !== undefined;
+    const lock = this.locked;
     buttons.append(
       this.button('profile-load', 'Load', !has, () => this.doLoad()),
-      this.button('profile-update', 'Update', !has, () => this.doUpdate()),
-      this.button('profile-save-new', 'Save as new', false, () => this.startMode('save', '')),
-      this.button('profile-rename', 'Rename', !has, () => this.startMode('rename', sel?.name ?? '')),
-      this.button('profile-delete', 'Delete', !has, () => this.startMode('delete', '')),
+      this.button('profile-update', 'Update', !has || lock, () => this.doUpdate()),
+      this.button('profile-save-new', 'Save as new', lock, () => this.startMode('save', '')),
+      this.button('profile-rename', 'Rename', !has || lock, () => this.startMode('rename', sel?.name ?? '')),
+      this.button('profile-delete', 'Delete', !has || lock, () => this.startMode('delete', '')),
       this.button('profile-export', 'Export', !has, () => this.doExport()),
-      this.button('profile-import', 'Import', false, () => fileInput.click()),
+      this.button('profile-import', 'Import', lock, () => fileInput.click()),
     );
     root.appendChild(buttons);
 
@@ -167,7 +206,7 @@ export class MappingProfilesPanel {
     input.type = 'text';
     input.className = 'profile-name';
     input.placeholder = 'Profile name';
-    input.maxLength = 60;
+    input.maxLength = MAX_NAME_LENGTH;
     input.value = this.nameDraft;
     input.addEventListener('input', () => {
       this.nameDraft = input.value;
@@ -288,7 +327,7 @@ export class MappingProfilesPanel {
     if ('error' in parsed) return this.fail(parsed.error);
     const map = deserializePadMap(parsed.padMap);
     if (!map) return this.fail('The mapping in that file is invalid.');
-    const r = addProfile(this.profiles, uniqueName(this.profiles, parsed.name), map, this.now());
+    const r = addProfile(this.profiles, uniqueName(this.profiles, parsed.name).slice(0, MAX_NAME_LENGTH), map, this.now());
     if ('error' in r) return this.fail(r.error);
     this.error = '';
     this.selectedId = r.profile.id;

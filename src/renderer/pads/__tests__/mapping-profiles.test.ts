@@ -7,6 +7,8 @@ import {
   renameProfile,
   serializeProfiles,
   uniqueName,
+  assessStoredProfiles,
+  MAX_NAME_LENGTH,
   updateProfile,
   MappingProfile,
 } from '../mapping-profiles';
@@ -172,5 +174,49 @@ describe('exportProfile / parseImportedProfile', () => {
     const p = added([], 'Mine').profile;
     expect(parseImportedProfile(JSON.stringify({ format: 'drumcompanion-mapping', version: 1, padMap: p.padMap })).ok).toBe(false);
     expect(parseImportedProfile(JSON.stringify({ format: 'drumcompanion-mapping', version: 1, name: '  ', padMap: p.padMap })).ok).toBe(false);
+  });
+});
+
+describe('assessStoredProfiles', () => {
+  const good = () => serializeProfiles([added([], 'Good').profile]);
+  it('read failure: unreadable, empty list, nothing to back up', () => {
+    const r = assessStoredProfiles({ failed: true });
+    expect(r).toEqual({ profiles: [], status: 'load-failed', backup: undefined });
+  });
+  it('missing value (null/undefined) is fine', () => {
+    expect(assessStoredProfiles({ failed: false, value: null }).status).toBe('ok');
+    expect(assessStoredProfiles({ failed: false, value: undefined }).status).toBe('ok');
+    expect(assessStoredProfiles({ failed: false, value: null }).backup).toBeUndefined();
+  });
+  it('a clean list is ok with no backup', () => {
+    const v = good();
+    const r = assessStoredProfiles({ failed: false, value: v });
+    expect(r.status).toBe('ok');
+    expect(r.profiles).toHaveLength(1);
+    expect(r.backup).toBeUndefined();
+  });
+  it('dropped entries: partial, valid kept, raw value kept as backup', () => {
+    const v = { version: 1, profiles: [...(good().profiles as unknown[]), { junk: true }] };
+    const r = assessStoredProfiles({ failed: false, value: v });
+    expect(r.status).toBe('partial');
+    expect(r.profiles).toHaveLength(1);
+    expect(r.backup).toBe(v);
+  });
+  it('non-null but unparseable value: partial with backup', () => {
+    for (const v of ['garbage', 5, { version: 1 }, { version: 1, profiles: 'x' }]) {
+      const r = assessStoredProfiles({ failed: false, value: v });
+      expect(r.status).toBe('partial');
+      expect(r.profiles).toEqual([]);
+      expect(r.backup).toBe(v);
+    }
+  });
+});
+
+describe('import name cap', () => {
+  it('truncates imported names to MAX_NAME_LENGTH', () => {
+    const p = added([], 'Mine').profile;
+    const long = 'x'.repeat(MAX_NAME_LENGTH + 40);
+    const r = parseImportedProfile(JSON.stringify({ ...exportProfile(p), name: long }));
+    expect(r.ok && (r as { name: string }).name).toHaveLength(MAX_NAME_LENGTH);
   });
 });

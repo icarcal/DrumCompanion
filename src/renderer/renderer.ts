@@ -16,7 +16,7 @@ import { SettingsPanel } from './ui/settings-panel';
 import { PadSetupOverlay } from './ui/pad-setup-overlay';
 import { DEFAULT_SOUND_SETTINGS, SoundSettings, SoundSettingsValues } from './ui/sound-settings';
 import { MappingProfilesPanel } from './ui/mapping-profiles-panel';
-import { MappingProfile, parseProfiles, serializeProfiles } from './pads/mapping-profiles';
+import { MappingProfile, assessStoredProfiles, serializeProfiles } from './pads/mapping-profiles';
 import { DRUM_PIECES, deserializeMap, getPresetMap } from './drums/drum-map';
 import type { DrumPieceId } from './drums/drum-types';
 import {
@@ -118,6 +118,15 @@ const save = async (key: string, value: unknown): Promise<void> => {
 		await window.electronAPI.saveSettings(key, value);
 	} catch {
 		// Ignore persistence errors in the renderer
+	}
+};
+
+/** Like `load`, but tells a failed read apart from a missing value. */
+const readStrict = async (key: string): Promise<{ failed: boolean; value?: unknown }> => {
+	try {
+		return { failed: false, value: await window.electronAPI.loadSettings(key) };
+	} catch {
+		return { failed: true };
 	}
 };
 
@@ -351,7 +360,7 @@ const init = async (): Promise<void> => {
 	const [storedPadMap, storedSound, storedProfiles, storedActiveProfile] = await Promise.all([
 		loadPadMap(),
 		load('soundSettings'),
-		load('mappingProfiles'),
+		readStrict('mappingProfiles'),
 		load('activeMappingProfile'),
 	]);
 	soundValues = parseSoundSettings(storedSound);
@@ -364,17 +373,28 @@ const init = async (): Promise<void> => {
 		profilesPanel?.setModified(true);
 	});
 
-	const profiles = parseProfiles(storedProfiles);
+	const assessed = assessStoredProfiles(storedProfiles);
+	const profiles = assessed.profiles;
+	let pendingBackup: unknown = assessed.backup;
 	const activeProfile = profiles.find((p) => p.id === storedActiveProfile);
 	profilesPanel = new MappingProfilesPanel(profilesContainer, profiles, () => padMap);
 	profilesPanel.setActive(activeProfile?.id ?? null);
-	profilesPanel.onChange((list: MappingProfile[]) => void save('mappingProfiles', serializeProfiles(list)));
+	profilesPanel.onChange((list: MappingProfile[]) => {
+		// Keep what was on disk before the first overwrite (once per session).
+		if (pendingBackup !== undefined) {
+			void save('mappingProfilesBackup', pendingBackup);
+			pendingBackup = undefined;
+		}
+		void save('mappingProfiles', serializeProfiles(list));
+	});
 	profilesPanel.onActiveChange((id) => void save('activeMappingProfile', id));
 	profilesPanel.onLoad((map) => {
 		setPadMap(map, true);
 		mappingEditor?.setMap(drumMapFromPadMap(map));
 	});
 	profilesPanel.render();
+	if (assessed.status === 'load-failed') profilesPanel.setLocked('Profiles could not be loaded');
+	else if (assessed.status === 'partial') profilesPanel.setNotice('Some saved profiles could not be read; a backup was kept.');
 	// The stored map may have been edited after the profile was last loaded or saved.
 	if (activeProfile && JSON.stringify(activeProfile.padMap) !== JSON.stringify(serializePadMap(padMap))) {
 		profilesPanel.setModified(true);
