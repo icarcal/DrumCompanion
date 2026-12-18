@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { pathToFileURL } from 'url';
 
 const SCHEME = 'kit://';
 
@@ -60,4 +61,29 @@ export function listKitsIn(kitsRoot: string): KitInfo[] {
 /** Dev: <appPath>/kits (appPath is the repo root, see main.ts). Packaged: <userData>/kits. */
 export function kitsRootFor(isPackaged: boolean, appPath: string, userDataPath: string): string {
   return path.join(isPackaged ? userDataPath : appPath, 'kits');
+}
+
+/** Dev: Forge webpack may report <root>/.webpack/main as the app path; map it back to the repo root. */
+export function devRootFor(appPath: string): string {
+  return path.basename(path.dirname(appPath)) === '.webpack'
+    ? path.resolve(appPath, '..', '..')
+    : appPath;
+}
+
+/** Serves a kit:// request: 404 for rejected paths or fetch failures, CORS-enabled otherwise. */
+export async function handleKitRequest(
+  kitsRoot: string,
+  url: string,
+  fetchFile: (fileUrl: string) => Promise<Response>
+): Promise<Response> {
+  const resolved = resolveKitPath(kitsRoot, url);
+  if (!resolved) return new Response('Not found', { status: 404 });
+  try {
+    const res = await fetchFile(pathToFileURL(resolved).toString());
+    const headers = new Headers(res.headers);
+    headers.set('Access-Control-Allow-Origin', '*');
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+  } catch {
+    return new Response('Not found', { status: 404 });
+  }
 }

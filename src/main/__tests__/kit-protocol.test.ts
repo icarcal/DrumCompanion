@@ -2,7 +2,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { resolveKitPath, listKitsIn, kitsRootFor } from '../kit-protocol';
+import { resolveKitPath, listKitsIn, kitsRootFor, handleKitRequest, devRootFor } from '../kit-protocol';
 
 const root = path.resolve(os.tmpdir(), 'kits-root');
 
@@ -52,5 +52,31 @@ describe('kitsRootFor', () => {
   it('dev vs packaged', () => {
     expect(kitsRootFor(false, '/app', '/user')).toBe(path.join('/app', 'kits'));
     expect(kitsRootFor(true, '/app', '/user')).toBe(path.join('/user', 'kits'));
+  });
+});
+
+describe('handleKitRequest', () => {
+  const ok = () => Promise.resolve(new Response('data', { status: 200 }));
+  it('404 for rejected path', async () => {
+    const res = await handleKitRequest(root, 'kit://x/../../s', ok);
+    expect(res.status).toBe(404);
+  });
+  it('404 when fetchFile rejects', async () => {
+    const res = await handleKitRequest(root, 'kit://x/a.flac', () => Promise.reject(new Error('ENOENT')));
+    expect(res.status).toBe(404);
+  });
+  it('passes status/body and adds CORS header', async () => {
+    const res = await handleKitRequest(root, 'kit://x/a.flac', () =>
+      Promise.resolve(new Response('data', { status: 206 })));
+    expect(res.status).toBe(206);
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(await res.text()).toBe('data');
+  });
+});
+
+describe('devRootFor', () => {
+  it('strips .webpack/main', () => {
+    expect(devRootFor(path.join('/repo', '.webpack', 'main'))).toBe(path.resolve('/repo'));
+    expect(devRootFor('/repo')).toBe('/repo');
   });
 });

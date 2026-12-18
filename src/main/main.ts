@@ -1,8 +1,6 @@
 import { app, BrowserWindow, ipcMain, net, protocol } from 'electron';
-import * as path from 'path';
-import { pathToFileURL } from 'url';
 import Store from 'electron-store';
-import { kitsRootFor, listKitsIn, resolveKitPath } from './kit-protocol';
+import { devRootFor, handleKitRequest, kitsRootFor, listKitsIn } from './kit-protocol';
 
 declare const MAIN_WINDOW_WEBPACK_ENTRY: string;
 declare const MAIN_WINDOW_PRELOAD_WEBPACK_ENTRY: string;
@@ -18,15 +16,8 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'kit', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
 
-// Dev: repo root (Forge webpack may report <root>/.webpack/main as the app path, so strip it).
-const devRoot = (): string => {
-  const appPath = app.getAppPath();
-  return path.basename(path.dirname(appPath)) === '.webpack'
-    ? path.resolve(appPath, '..', '..')
-    : appPath;
-};
 const getKitsRoot = (): string =>
-  kitsRootFor(app.isPackaged, devRoot(), app.getPath('userData'));
+  kitsRootFor(app.isPackaged, devRootFor(app.getAppPath()), app.getPath('userData'));
 
 const createWindow = (): void => {
   const mainWindow = new BrowserWindow({
@@ -73,11 +64,9 @@ ipcMain.handle('load-settings', (_event, key: string) => {
 ipcMain.handle('list-kits', () => listKitsIn(getKitsRoot()));
 
 app.on('ready', () => {
-  protocol.handle('kit', (request) => {
-    const resolved = resolveKitPath(getKitsRoot(), request.url);
-    if (!resolved) return new Response('Not found', { status: 404 });
-    return net.fetch(pathToFileURL(resolved).toString());
-  });
+  protocol.handle('kit', (request) =>
+    handleKitRequest(getKitsRoot(), request.url, (u) => net.fetch(u))
+  );
   createWindow();
 });
 
