@@ -97,6 +97,7 @@ typedef struct {
   int32_t key;      /* play: voice key */
   float gain;       /* play, master */
   float fadeMs;     /* choke */
+  uint32_t gen;     /* g_killGen when queued: a play from before an unload is dropped */
 } Cmd;
 
 typedef struct {
@@ -343,7 +344,12 @@ static void mixer_render(Mixer *m, float *out, uint32_t frames) {
 /* Drains the ring, then renders. This is the whole audio callback body. */
 static void mixer_process(Mixer *m, Ring *r, float *out, uint32_t frames) {
   Cmd c;
-  while (ring_pop(r, &c)) mixer_apply(m, &c);
+  while (ring_pop(r, &c)) {
+    /* A play queued before the last kill (unload-all, foreign restart) may name a
+     * sample id the next kit reuses: drop it. m->seenKillGen is current here. */
+    if (c.type == CMD_PLAY && c.gen != m->seenKillGen) continue;
+    mixer_apply(m, &c);
+  }
   mixer_render(m, out, frames);
 }
 
@@ -557,7 +563,7 @@ static void cmd_play(char *args) {
   if (gain < 0.0f || gain > MAX_GAIN) { event_error("play", "gain out of range"); return; }
   if (!g_devOpen) { event_error("play", "device not open"); return; }
   if (!device_live()) return;
-  Cmd c = { .type = CMD_PLAY, .sample = id, .gain = gain, .group = group, .key = key };
+  Cmd c = { .type = CMD_PLAY, .sample = id, .gain = gain, .group = group, .key = key, .gen = atomic_load(&g_killGen) };
   if (!ring_push(&g_ring, &c)) event_error("play", "command queue full");
 }
 
@@ -569,7 +575,7 @@ static void cmd_choke(char *args) {
   }
   if (!g_devOpen) return; /* no voices can be sounding */
   if (!device_live()) return;
-  Cmd c = { .type = CMD_CHOKE, .group = group, .fadeMs = ms };
+  Cmd c = { .type = CMD_CHOKE, .group = group, .fadeMs = ms, .gen = atomic_load(&g_killGen) };
   if (!ring_push(&g_ring, &c)) event_error("choke", "command queue full");
 }
 
@@ -582,7 +588,7 @@ static void cmd_master(char *args) {
   atomic_store(&g_lastMasterBits, float_to_bits(gain)); /* re-applied after a device restart */
   if (!g_devOpen) { g_mixer.master = g_mixer.masterTarget = gain; g_mixer.masterRampLeft = 0; return; }
   if (!device_live()) return;
-  Cmd c = { .type = CMD_MASTER, .gain = gain };
+  Cmd c = { .type = CMD_MASTER, .gain = gain, .gen = atomic_load(&g_killGen) };
   if (!ring_push(&g_ring, &c)) event_error("master", "command queue full");
 }
 
@@ -904,7 +910,10 @@ static float gen_dc(uint32_t f, int ch) { (void)f; (void)ch; return 0.5f; }
 static float gen_tiny(uint32_t f, int ch) { (void)f; (void)ch; return 0.001f; }
 static float gen_square(uint32_t f, int ch) { return ((f / 24 + (uint32_t)ch) & 1) ? 1.0f : -1.0f; }
 
-static void st_push(Cmd c) { ring_push(&g_ring, &c); }
+static void st_push(Cmd c) {
+  c.gen = atomic_load(&g_killGen); /* as cmd_play does */
+  ring_push(&g_ring, &c);
+}
 static void st_play(int id, float gain, int group, int key) {
   st_push((Cmd){ .type = CMD_PLAY, .sample = id, .gain = gain, .group = group, .key = key });
 }
@@ -993,6 +1002,18 @@ static int selftest(void) {
   for (uint32_t f = 1000; f < 1200; f++) if (out[2 * f] != 0.0f || out[2 * f + 1] != 0.0f) silent = 0;
   check(silent, "output is exactly 0 after the sample ends");
   check(st_active(-1) == 0, "voice is freed after the sample ends");
+
+  /* 1b. A play queued before an unload (kill generation bump) must not start
+   * after it: it could name a sample id that is reused by the next kit. */
+  st_reset();
+  st_play(0, 0.5f, -1, 7);                       /* tagged with the old generation */
+  atomic_fetch_add(&g_killGen, 1);               /* what unload_all does */
+  callback_body(out, BLOCK);
+  check(st_active(7) == 0, "a play queued before an unload is dropped (stale kill generation)");
+  st_play(0, 0.5f, -1, 8);                       /* tagged with the new generation */
+  callback_body(out, BLOCK);
+  check(st_active(8) == 1, "a play queued after the unload still plays");
+  st_reset();
 
   /* Same, split across 128-frame callbacks (position carries over). */
   st_reset();
