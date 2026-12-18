@@ -344,3 +344,67 @@ body {
   padding-right: 6px;
   scrollbar-gutter: stable;
 }
+
+/* --- Tips "i" button on the 3D view --- */
+
+.tips {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 40;
+}
+
+.tips-button {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--stroke);
+  background: rgba(17, 24, 32, 0.72);
+  color: var(--text-muted);
+  font: 600 15px/1 Georgia, 'Times New Roman', serif;
+  font-style: italic;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.tips-button:hover,
+.tips-button[aria-expanded='true'] {
+  color: var(--accent);
+  border-color: var(--accent-soft);
+  background: rgba(17, 24, 32, 0.9);
+}
+
+.tips-popover {
+  position: absolute;
+  top: 40px;
+  right: 0;
+  width: 300px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 1px solid var(--stroke);
+  background: rgba(17, 24, 32, 0.95);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(10px);
+}
+
+.tips-popover[hidden] {
+  display: none;
+}
+
+.tips-popover h2 {
+  margin: 0 0 10px;
+  font-family: var(--font-display);
+  font-size: 22px;
+  letter-spacing: 0.02em;
+}
+
+.tips-popover ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}

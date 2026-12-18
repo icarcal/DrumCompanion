@@ -29,6 +29,7 @@ import {
 import { hihatOpenness, initialHihatState, resolveHit } from './pads/resolve-hit';
 import type { HihatState, PadHit, PadMap } from './pads/pad-types';
 import type { KitInfo } from '../main/kit-protocol';
+import { TipsButton } from './ui/tips-button';
 
 const KEYBOARD_MAP: Record<string, DrumPieceId> = {
 	a: 'kick',
@@ -63,6 +64,15 @@ const pieceNameById = new Map(DRUM_PIECES.map((piece) => [piece.id, piece.name])
 const midiManager = new MIDIManager();
 const audio = new WebAudioEngine();
 const scene = new StageScene(kitContainer);
+new TipsButton(kitFrame, 'Mapping tips', [
+	'Your kit connects by itself when it is plugged in.',
+	'Settings → Sound → Run pad setup again: hit each pad when asked, then press and release the hi-hat pedal.',
+	'Save your mapping as a profile in Settings → Mapping profiles, and switch between profiles any time.',
+	'Settings → Advanced: use Learn and hit a pad to fix a single note.',
+	'Turn the drum module volume down and listen through the computer.',
+	'No kit plugged in? Play with A S D J K L, Space and R.',
+]);
+
 const setupOverlay = new PadSetupOverlay(kitFrame, (piece) => scene.highlight(piece));
 
 const deviceSelectorContainer = document.createElement('div');
