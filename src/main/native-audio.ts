@@ -12,6 +12,7 @@
 import { spawn as nodeSpawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { sameDevice } from '../shared/device-label';
 
 export type NativeMode = 'shared' | 'exclusive';
 
@@ -110,8 +111,7 @@ export function findDeviceIndex(devices: NativeDevice[], name: string | null): n
   if (!name) return -1;
   const exact = devices.find((d) => d.name === name);
   if (exact) return exact.index;
-  const lower = name.toLowerCase();
-  return devices.find((d) => d.name.toLowerCase() === lower)?.index ?? -1;
+  return devices.find((d) => sameDevice(d.name, name))?.index ?? -1;
 }
 
 /** Engine gain range is 0..16; plain decimal text, no exponent. Null for non-numbers. */
@@ -308,6 +308,15 @@ export class NativeAudioSidecar {
     if (!child) return;
     this.expectingExit = true;
     const exited = this.exitOf(child);
+    // Fail what is pending now: the engine answers quit with bye, which must not be taken as a
+    // reply to them, and the queued lines must not be written to a closed stdin.
+    const pending = this.queue;
+    this.queue = [];
+    this.stale = pending.length > 0 ? 1 : 0; // the one in flight still answers; drop that line
+    for (const p of pending) {
+      if (p.timer) clearTimeout(p.timer);
+      p.reject(new NativeAudioError('crashed', 'native engine is shutting down'));
+    }
     try {
       child.stdin.write('quit\n');
       child.stdin.end();
@@ -333,7 +342,16 @@ export class NativeAudioSidecar {
     if (timer) clearTimeout(timer);
     if (result === 'timeout' && this.child === child) {
       child.kill();
-      await exited;
+      // TerminateProcess normally ends it at once; never wait forever if no exit event comes.
+      let killTimer: ReturnType<typeof setTimeout> | null = null;
+      const afterKill = await Promise.race([
+        exited,
+        new Promise<'timeout'>((r) => {
+          killTimer = setTimeout(() => r('timeout'), 1_000);
+        }),
+      ]);
+      if (killTimer) clearTimeout(killTimer);
+      if (afterKill === 'timeout') this.onExit(child, null, 'did not exit after kill');
     }
   }
 

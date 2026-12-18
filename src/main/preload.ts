@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 // Native low-latency audio engine. Invokes resolve to { ok, value } | { ok: false, code, error };
 // play/master are fire-and-forget (the hot path).
 contextBridge.exposeInMainWorld('nativeAudio', {
+  platform: process.platform,
   available: () => ipcRenderer.invoke('native-audio:available'),
   devices: () => ipcRenderer.invoke('native-audio:devices'),
   open: (mode: string, deviceName: string | null) => ipcRenderer.invoke('native-audio:open', mode, deviceName),

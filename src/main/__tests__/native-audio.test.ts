@@ -86,6 +86,10 @@ describe('findDeviceIndex', () => {
     expect(findDeviceIndex(list, 'Speakers (HECATE G1500 BAR)')).toBe(1);
     expect(findDeviceIndex(list, 'speakers (hecate g1500 bar)')).toBe(1);
   });
+  it('matches a Chromium label with vid:pid or a prefix to the native name', () => {
+    expect(findDeviceIndex(list, 'Speakers (HECATE G1500 BAR) (35bb:b001)')).toBe(1);
+    expect(findDeviceIndex(list, 'Default - Speakers (USB Advanced Audio Device) (0d8c:016c)')).toBe(0);
+  });
   it('returns -1 (system default) for null or an unknown name', () => {
     expect(findDeviceIndex(list, null)).toBe(-1);
     expect(findDeviceIndex(list, 'Gone')).toBe(-1);
@@ -383,5 +387,65 @@ describe('NativeAudioSidecar', () => {
   it('dispose with no engine resolves at once', async () => {
     const { sidecar } = setup();
     await expect(sidecar.dispose(700)).resolves.toBeUndefined();
+  });
+
+  it('dispose fails pending requests first so the bye is never taken as their reply', async () => {
+    const logs: string[] = [];
+    const children: FakeChild[] = [];
+    const sidecar = new NativeAudioSidecar({
+      exePath: 'x.exe',
+      exists: () => true,
+      log: (m) => logs.push(m),
+      spawn: () => {
+        const c = new FakeChild();
+        children.push(c);
+        return c as unknown as SidecarChild;
+      },
+    });
+    const loading = sidecar.load(1, 'C:/k/big.flac');
+    const queued = sidecar.ping();
+    const c = children[0];
+    const done = sidecar.dispose(700);
+    await expect(loading).rejects.toMatchObject({ code: 'crashed' });
+    await expect(queued).rejects.toMatchObject({ code: 'crashed' });
+    expect(c.written).toEqual(['load 1 C:/k/big.flac\n', 'quit\n']); // the queued ping is never written
+    c.reply('{"loaded":1,"frames":5}');
+    c.reply('{"bye":true}');
+    c.emit('exit', 0);
+    await done;
+    expect(logs.filter((l) => l.includes('unexpected reply'))).toEqual([]);
+  });
+
+  it('a child that ignores kill still lets shutdown finish, and is forgotten', async () => {
+    jest.useFakeTimers();
+    const { sidecar, child, events } = setup();
+    const p0 = sidecar.ping();
+    child().reply('{"pong":true}');
+    await p0;
+    const c = child();
+    c.kill.mockImplementation(() => true); // never exits
+    let finished = false;
+    const done = sidecar.shutdown().then(() => (finished = true));
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(c.kill).toHaveBeenCalled();
+    expect(finished).toBe(true);
+    await done;
+    expect(sidecar.running()).toBe(false);
+    expect(events.at(-1)).toMatchObject({ type: 'exit', expected: true });
+  });
+
+  it('a child that ignores kill still lets dispose finish', async () => {
+    jest.useFakeTimers();
+    const { sidecar, child } = setup();
+    const p0 = sidecar.ping();
+    child().reply('{"pong":true}');
+    await p0;
+    child().kill.mockImplementation(() => true);
+    let finished = false;
+    const done = sidecar.dispose(700).then(() => (finished = true));
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(finished).toBe(true);
+    await done;
+    expect(sidecar.running()).toBe(false);
   });
 });

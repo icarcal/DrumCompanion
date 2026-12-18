@@ -20,11 +20,13 @@ import { rendererConfig } from './webpack.renderer.config';
 // fine and the native audio modes show as "not built".
 const NATIVE_ENGINE = path.join(__dirname, 'native', 'bin', 'drum-engine.exe');
 const ZIG = path.join(__dirname, 'tools', 'zig', 'zig.exe');
-const engineResources = (): string[] => (fs.existsSync(NATIVE_ENGINE) ? [NATIVE_ENGINE] : []);
+// Windows packages only: a stale .exe must never ship in a macOS or Linux build.
+const engineResources = (platform: string = process.platform): string[] =>
+  platform === 'win32' && fs.existsSync(NATIVE_ENGINE) ? [NATIVE_ENGINE] : [];
 
 function buildNativeEngine(): void {
   if (process.platform !== 'win32') {
-    console.warn('[native-audio] Not on Windows: packaging without the native audio engine.');
+    console.warn('[native-audio] Not building on Windows: packaging without the native audio engine.');
     return;
   }
   if (!fs.existsSync(ZIG)) {
@@ -48,9 +50,9 @@ const config: ForgeConfig = {
   },
   rebuildConfig: {},
   hooks: {
-    prePackage: async (forgeConfig) => {
-      buildNativeEngine();
-      forgeConfig.packagerConfig.extraResource = engineResources();
+    prePackage: async (forgeConfig, platform) => {
+      if (platform === 'win32') buildNativeEngine();
+      forgeConfig.packagerConfig.extraResource = engineResources(platform);
     },
   },
   makers: [
