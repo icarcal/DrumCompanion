@@ -24,6 +24,8 @@ export interface AudioEngine {
   setPieceVolume(piece: DrumPieceId, v: number): void;
   currentKitId(): string | null;
   currentCredits(): string | null;
+  /** Audio output latency the browser reports (base + output), in ms; null before audio starts. */
+  outputLatencyMs(): number | null;
 }
 
 export const MAX_VOICES_PER_SOUND = 8;
@@ -66,6 +68,12 @@ export class WebAudioEngine implements AudioEngine {
       this.master.connect(this.ctx.destination);
     }
     return this.ctx;
+  }
+
+  outputLatencyMs(): number | null {
+    if (!this.ctx) return null;
+    const seconds = (this.ctx.baseLatency ?? 0) + (this.ctx.outputLatency ?? 0);
+    return Number.isFinite(seconds) ? seconds * 1000 : null;
   }
 
   currentKitId(): string | null {

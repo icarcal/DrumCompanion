@@ -34,6 +34,8 @@ import { TipsButton } from './ui/tips-button';
 import { KitCustomizer } from './ui/kit-customizer';
 import type { KitLook } from './scene/kit-look';
 import { assessStoredLook } from './looks/stored-look';
+import { LatencyMeter } from './audio/latency';
+import { LatencyChip } from './ui/latency-chip';
 import { assessStoredPresets, serializePresets, type UserLookPreset } from './looks/look-presets-store';
 
 const KEYBOARD_MAP: Record<string, DrumPieceId> = {
@@ -68,6 +70,20 @@ const pieceNameById = new Map(DRUM_PIECES.map((piece) => [piece.id, piece.name])
 
 const midiManager = new MIDIManager();
 const audio = new WebAudioEngine();
+
+// Live pad-to-sound latency readout in the header toolbar (next to the device status).
+const latencyMeter = new LatencyMeter();
+const toolbarEl = document.getElementById('toolbar');
+const latencyChip = toolbarEl ? new LatencyChip(toolbarEl) : null;
+let latencyFrame = 0;
+const recordLatency = (midiTimestamp: number): void => {
+	latencyMeter.record(performance.now() - midiTimestamp, audio.outputLatencyMs());
+	if (latencyFrame || !latencyChip) return;
+	latencyFrame = requestAnimationFrame(() => {
+		latencyFrame = 0;
+		latencyChip.show(latencyMeter.estimate());
+	});
+};
 const scene = new StageScene(kitContainer);
 new TipsButton(kitFrame, 'Mapping tips', [
 	'Your kit connects by itself when it is plugged in.',
@@ -402,7 +418,10 @@ const setupMidi = async (): Promise<void> => {
 			return;
 		}
 		const hit = resolveHit(padMap, event.note, hihat, soundValues.hihatThreshold);
-		if (hit) playHit(hit, event.velocity);
+		if (hit) {
+			playHit(hit, event.velocity);
+			recordLatency(event.timestamp);
+		}
 		mappingEditor?.handleMidiNote(event.note);
 	});
 
