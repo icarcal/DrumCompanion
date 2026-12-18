@@ -140,7 +140,7 @@ body {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(260px, 0.8fr);
   gap: 28px;
-  align-items: start;
+  align-items: stretch;
   position: relative;
   z-index: 1;
   overflow: hidden;
@@ -150,14 +150,17 @@ body {
 
 .kit-panel {
   width: 100%;
+  height: 100%;
+  min-height: 0;
 }
 
+/* The 3D stage fills the frame edge to edge; the frame takes the row's full height. */
 .kit-frame {
   position: relative;
-  background: linear-gradient(160deg, #0c1218, #141c24 45%, #111820);
+  height: 100%;
+  background: #040406;
   border-radius: 24px;
   border: 1px solid var(--stroke);
-  padding: 20px;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
   overflow: hidden;
 }
@@ -165,8 +168,7 @@ body {
 .kit-container {
   width: 100%;
   height: 100%;
-  min-height: 420px;
-  aspect-ratio: 5 / 4;
+  min-height: 0;
 }
 
 .device-overlay {

@@ -26,6 +26,15 @@ const config: ForgeConfig = {
     new AutoUnpackNativesPlugin({}),
     new WebpackPlugin({
       mainConfig,
+      // Forge's default dev CSP falls back to default-src 'self' for connect-src, which blocks
+      // fetch('kit://…') sample loading (and the Google Fonts stylesheet in main.css).
+      devContentSecurityPolicy: [
+        "default-src 'self' 'unsafe-inline' data:",
+        "script-src 'self' 'unsafe-eval' 'unsafe-inline' data:",
+        "connect-src 'self' kit:",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' data: https://fonts.gstatic.com",
+      ].join('; '),
       renderer: {
         config: rendererConfig,
         entryPoints: [

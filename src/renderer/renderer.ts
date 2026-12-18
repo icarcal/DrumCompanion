@@ -1,48 +1,31 @@
 /**
- * This file will automatically be loaded by webpack and run in the "renderer" context.
- * To learn more about the differences between the "main" and the "renderer" context in
- * Electron, visit:
- *
- * https://electronjs.org/docs/latest/tutorial/process-model
- *
- * By default, Node.js integration in this file is disabled. When enabling Node.js integration
- * in a renderer process, please be aware of potential security implications. You can read
- * more about security risks here:
- *
- * https://electronjs.org/docs/tutorial/security
- *
- * To enable Node.js integration in this file, open up `main.js` and enable the `nodeIntegration`
- * flag:
- *
- * ```
- *  // Create the browser window.
- *  mainWindow = new BrowserWindow({
- *    width: 800,
- *    height: 600,
- *    webPreferences: {
- *      nodeIntegration: true
- *    }
- *  });
- * ```
+ * Renderer entry: MIDI → resolveHit → audio first, then the 3D stage.
+ * Node integration is disabled; main-process access goes through window.electronAPI (preload).
  */
 
 import './styles/main.css';
-import './styles/drum-kit.css';
 import './styles/settings.css';
 
 import { MIDIManager } from './midi/midi-manager';
-import { DrumKitRenderer } from './drums/drum-kit-renderer';
+import { WebAudioEngine } from './audio/audio-engine';
+import { StageScene } from './scene/stage-scene';
 import { DeviceSelector } from './ui/device-selector';
 import { MappingEditor } from './ui/mapping-editor';
 import { SettingsPanel } from './ui/settings-panel';
+import { PadSetupOverlay } from './ui/pad-setup-overlay';
+import { DEFAULT_SOUND_SETTINGS, SoundSettings, SoundSettingsValues } from './ui/sound-settings';
+import { DRUM_PIECES, deserializeMap, getPresetMap } from './drums/drum-map';
+import type { DrumPieceId } from './drums/drum-types';
 import {
-	DRUM_PIECES,
-	deserializeMap,
-	getPresetMap,
-	lookupPiece,
-	serializeMap,
-} from './drums/drum-map';
-import type { DrumMap, DrumPieceId } from './drums/drum-types';
+	applyDrumMapEdit,
+	deserializePadMap,
+	drumMapFromPadMap,
+	padMapFromDrumMap,
+	serializePadMap,
+} from './pads/pad-map-store';
+import { hihatOpenness, initialHihatState, resolveHit } from './pads/resolve-hit';
+import type { HihatState, PadHit, PadMap } from './pads/pad-types';
+import type { KitInfo } from '../main/kit-protocol';
 
 const KEYBOARD_MAP: Record<string, DrumPieceId> = {
 	a: 'kick',
@@ -56,89 +39,212 @@ const KEYBOARD_MAP: Record<string, DrumPieceId> = {
 };
 
 const DEFAULT_VELOCITY = 96;
+const SUPERSEDED = 'Kit load superseded';
+const SAVE_DEBOUNCE_MS = 300;
 
 const app = document.getElementById('app');
 const kitContainer = document.getElementById('kit-container');
-const overlay = document.getElementById('device-overlay');
+const deviceOverlay = document.getElementById('device-overlay');
 const statusPill = document.getElementById('device-status');
 const statusNote = document.getElementById('device-name');
 const lastHit = document.getElementById('last-hit');
 const settingsRoot = document.getElementById('settings-root');
+const kitFrame = kitContainer?.parentElement;
 
-if (!app || !kitContainer || !overlay || !statusPill || !statusNote || !lastHit || !settingsRoot) {
+if (!app || !kitContainer || !kitFrame || !deviceOverlay || !statusPill || !statusNote || !lastHit || !settingsRoot) {
 	throw new Error('Missing required DOM elements for DrumCompanion.');
 }
 
-const pieceNameById = new Map(
-	DRUM_PIECES.map((piece) => [piece.id, piece.name])
-);
+const pieceNameById = new Map(DRUM_PIECES.map((piece) => [piece.id, piece.name]));
 
 const midiManager = new MIDIManager();
-const drumRenderer = new DrumKitRenderer(kitContainer);
+const audio = new WebAudioEngine();
+const scene = new StageScene(kitContainer);
+const setupOverlay = new PadSetupOverlay(kitFrame, (piece) => scene.highlight(piece));
 
 const deviceSelectorContainer = document.createElement('div');
 const mappingEditorContainer = document.createElement('div');
-
+const soundContainer = document.createElement('div');
 const deviceSelector = new DeviceSelector(deviceSelectorContainer);
 
-let currentMap: DrumMap = getPresetMap('yamaha-dtx');
+/** In-memory fallback until the user runs pad setup; never persisted. */
+let padMap: PadMap = padMapFromDrumMap(getPresetMap('yamaha-dtx'));
+let hihat: HihatState = initialHihatState(padMap);
+let soundValues: SoundSettingsValues = { ...DEFAULT_SOUND_SETTINGS, pieces: {} };
+let soundSettings: SoundSettings | null = null;
+let mappingEditor: MappingEditor | null = null;
 let selectedDeviceId: string | null = null;
 let devicesCache: { id: string; name: string }[] = [];
-
-let mappingEditor: MappingEditor | null = null;
-let settingsPanel: SettingsPanel | null = null;
+let loadToken = 0;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
 const setOverlayVisible = (visible: boolean): void => {
-	overlay.classList.toggle('visible', visible);
+	deviceOverlay.classList.toggle('visible', visible);
 };
 
-const setStatus = (
-	label: string,
-	state: 'idle' | 'ok' | 'warn' | 'error',
-	note: string
-): void => {
+const setStatus = (label: string, state: 'idle' | 'ok' | 'warn' | 'error', note: string): void => {
 	statusPill.textContent = label;
 	statusPill.setAttribute('data-state', state);
 	statusNote.textContent = note;
 };
 
-const updateLastHit = (pieceId: DrumPieceId, velocity: number): void => {
-	const name = pieceNameById.get(pieceId) ?? pieceId;
-	lastHit.textContent = `${name} (velocity ${velocity})`;
+const setConnected = (connected: boolean): void => {
+	setupOverlay.setDisconnected(!connected);
 };
 
-const saveMap = async (map: DrumMap): Promise<void> => {
+const updateLastHit = (hit: PadHit, velocity: number): void => {
+	const name = pieceNameById.get(hit.piece) ?? hit.piece;
+	const zone = hit.zone === 'head' ? '' : ` ${hit.zone}`;
+	lastHit.textContent = `${name}${zone} (velocity ${velocity})`;
+};
+
+const save = async (key: string, value: unknown): Promise<void> => {
 	try {
-		await window.electronAPI.saveSettings('drumMap', serializeMap(map));
+		await window.electronAPI.saveSettings(key, value);
 	} catch {
 		// Ignore persistence errors in the renderer
 	}
 };
 
-const loadInitialMap = async (): Promise<DrumMap> => {
+const load = async (key: string): Promise<unknown> => {
 	try {
-		const stored = await window.electronAPI.loadSettings('drumMap');
-		if (stored && typeof stored === 'object') {
-			return deserializeMap(stored);
-		}
+		return await window.electronAPI.loadSettings(key);
 	} catch {
-		// Ignore invalid stored values
+		return null;
 	}
-	return getPresetMap('yamaha-dtx');
 };
+
+// --- Pad map ---
+
+const setPadMap = (map: PadMap, persist: boolean): void => {
+	padMap = map;
+	hihat = initialHihatState(padMap);
+	scene.setHihatOpenness(hihatOpenness(padMap, hihat));
+	if (persist) void save('padMap', serializePadMap(padMap));
+};
+
+/** Stored padMap, else migrated old drumMap, else null (setup needed). */
+const loadPadMap = async (): Promise<PadMap | null> => {
+	const stored = deserializePadMap(await load('padMap'));
+	if (stored) return stored;
+	const old = await load('drumMap');
+	if (old && typeof old === 'object') {
+		try {
+			return padMapFromDrumMap(deserializeMap(old));
+		} catch {
+			// Unreadable legacy map: fall through to setup
+		}
+	}
+	return null;
+};
+
+// --- Sound settings ---
+
+const clamp01 = (v: unknown, fallback: number): number =>
+	typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback;
+
+const parseSoundSettings = (data: unknown): SoundSettingsValues => {
+	const values: SoundSettingsValues = { ...DEFAULT_SOUND_SETTINGS, pieces: {} };
+	if (!data || typeof data !== 'object') return values;
+	const d = data as Record<string, unknown>;
+	if (typeof d.kitId === 'string') values.kitId = d.kitId;
+	values.master = clamp01(d.master, values.master);
+	if (typeof d.hihatThreshold === 'number' && Number.isFinite(d.hihatThreshold)) {
+		values.hihatThreshold = Math.min(127, Math.max(0, Math.round(d.hihatThreshold)));
+	}
+	if (d.pieces && typeof d.pieces === 'object') {
+		const pieces = d.pieces as Record<string, unknown>;
+		for (const { id } of DRUM_PIECES) {
+			if (typeof pieces[id] === 'number') values.pieces[id] = clamp01(pieces[id], 1);
+		}
+	}
+	return values;
+};
+
+const applyVolumes = (values: SoundSettingsValues): void => {
+	audio.setMasterVolume(values.master);
+	for (const { id } of DRUM_PIECES) audio.setPieceVolume(id, values.pieces[id] ?? 1);
+};
+
+const saveSoundSettingsSoon = (): void => {
+	if (saveTimer) clearTimeout(saveTimer);
+	saveTimer = setTimeout(() => {
+		saveTimer = null;
+		void save('soundSettings', soundValues);
+	}, SAVE_DEBOUNCE_MS);
+};
+
+const loadKit = async (kitId: string): Promise<void> => {
+	const token = ++loadToken;
+	const current = (): boolean => token === loadToken;
+	soundSettings?.setError(null);
+	soundSettings?.setLoading({ loaded: 0, total: 0 });
+	try {
+		await audio.loadKit(kitId, (p) => {
+			if (current()) soundSettings?.setLoading(p);
+		});
+		if (!current()) return;
+		soundSettings?.setLoading(null);
+		soundSettings?.setCredits(audio.currentCredits());
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		if (message === SUPERSEDED || !current()) return;
+		soundSettings?.setLoading(null);
+		soundSettings?.setError(message);
+	}
+};
+
+const setupSound = async (): Promise<void> => {
+	let kits: KitInfo[] = [];
+	let listError: string | null = null;
+	try {
+		kits = await window.electronAPI.listKits();
+	} catch (error) {
+		listError = error instanceof Error ? error.message : 'Unable to list kits.';
+	}
+
+	const initialKit = kits.find((k) => k.id === soundValues.kitId) ?? kits[0];
+	if (initialKit) soundValues.kitId = initialKit.id;
+
+	soundSettings = new SoundSettings(soundContainer, kits, soundValues);
+	soundSettings.render();
+	soundSettings.setError(listError);
+	soundSettings.onRunSetup(() => openSetup());
+	soundSettings.onChange((values) => {
+		const kitChanged = values.kitId !== soundValues.kitId;
+		soundValues = values;
+		applyVolumes(values);
+		saveSoundSettingsSoon();
+		if (kitChanged && values.kitId) void loadKit(values.kitId);
+	});
+
+	applyVolumes(soundValues);
+	if (!initialKit) return; // No kits: SoundSettings shows the fetch-kits message; skip audio.
+	await loadKit(initialKit.id);
+};
+
+// --- Hits ---
+
+const playHit = (hit: PadHit, velocity: number): void => {
+	audio.play(hit, velocity);
+	scene.hit(hit.piece, velocity);
+	updateLastHit(hit, velocity);
+};
+
+const openSetup = (): void => {
+	setupOverlay.open();
+	setConnected(selectedDeviceId !== null);
+};
+
+// --- Devices ---
 
 const updateDevices = (): void => {
 	const devices = midiManager.getDevices();
-	devicesCache = devices.map((device) => ({
-		id: device.id,
-		name: device.name || 'Unknown device',
-	}));
+	devicesCache = devices.map((device) => ({ id: device.id, name: device.name || 'Unknown device' }));
 	deviceSelector.updateDevices(devices);
 
 	const stillSelected = selectedDeviceId && devices.some((d) => d.id === selectedDeviceId);
-	if (!stillSelected) {
-		selectedDeviceId = null;
-	}
+	if (!stillSelected) selectedDeviceId = null;
 
 	const autoId = deviceSelector.getSelectedDeviceId();
 	if (autoId && autoId !== selectedDeviceId) {
@@ -149,6 +255,7 @@ const updateDevices = (): void => {
 	if (!selectedDeviceId) {
 		setStatus('No device', 'warn', 'Connect a MIDI device to begin.');
 		setOverlayVisible(true);
+		setConnected(false);
 	}
 };
 
@@ -159,11 +266,13 @@ const selectDevice = (deviceId: string): void => {
 		const deviceName = devicesCache.find((device) => device.id === deviceId)?.name ?? 'MIDI device';
 		setStatus('Connected', 'ok', `Listening to ${deviceName}.`);
 		setOverlayVisible(false);
+		setConnected(true);
 	} catch (error) {
 		selectedDeviceId = null;
 		const message = error instanceof Error ? error.message : 'Unable to select device.';
 		setStatus('Device error', 'error', message);
 		setOverlayVisible(true);
+		setConnected(false);
 	}
 };
 
@@ -171,63 +280,76 @@ const attachKeyboardFallback = (): void => {
 	window.addEventListener('keydown', (event) => {
 		if (event.repeat) return;
 		const target = event.target as HTMLElement | null;
-		if (target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName)) {
-			return;
-		}
+		if (target && ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(target.tagName)) return;
 
-		const key = event.key.toLowerCase();
-		const pieceId = KEYBOARD_MAP[key];
-		if (!pieceId) return;
-
-		drumRenderer.hit(pieceId, DEFAULT_VELOCITY);
-		updateLastHit(pieceId, DEFAULT_VELOCITY);
+		const piece = KEYBOARD_MAP[event.key.toLowerCase()];
+		if (!piece) return;
+		playHit({ piece, zone: 'head' }, DEFAULT_VELOCITY);
 		setOverlayVisible(false);
 	});
 };
 
-const init = async (): Promise<void> => {
-	drumRenderer.render();
-	attachKeyboardFallback();
-
-	currentMap = await loadInitialMap();
-	mappingEditor = new MappingEditor(mappingEditorContainer, currentMap);
-	mappingEditor.render();
-	mappingEditor.onMapChange((map) => {
-		currentMap = map;
-		void saveMap(map);
-	});
-
-	settingsPanel = new SettingsPanel(settingsRoot, deviceSelector, mappingEditor);
-
+const setupMidi = async (): Promise<void> => {
 	setStatus('Initializing', 'warn', 'Requesting MIDI access.');
-
 	try {
 		await midiManager.initialize();
 	} catch (error) {
 		const message = error instanceof Error ? error.message : 'MIDI access denied.';
 		setStatus('MIDI blocked', 'error', message);
 		setOverlayVisible(true);
+		setConnected(false);
 		return;
 	}
 
 	updateDevices();
-
-	deviceSelector.onDeviceSelect((deviceId) => {
-		selectDevice(deviceId);
-	});
-
-	midiManager.onStateChange(() => {
-		updateDevices();
-	});
+	deviceSelector.onDeviceSelect((deviceId) => selectDevice(deviceId));
+	midiManager.onStateChange(() => updateDevices());
 
 	midiManager.onNote((event) => {
 		if (event.type !== 'noteon') return;
+		if (setupOverlay.isOpen()) {
+			setupOverlay.handleNote(event.note);
+			return;
+		}
+		const hit = resolveHit(padMap, event.note, hihat, soundValues.hihatThreshold);
+		if (hit) playHit(hit, event.velocity);
 		mappingEditor?.handleMidiNote(event.note);
-		const pieceId = lookupPiece(currentMap, event.note);
-		if (!pieceId) return;
-		drumRenderer.hit(pieceId, event.velocity);
-		updateLastHit(pieceId, event.velocity);
 	});
+
+	midiManager.onControlChange((e) => {
+		if (setupOverlay.isOpen()) {
+			setupOverlay.handleControl(e.controller, e.value);
+			return;
+		}
+		if (e.controller !== padMap.hihatController) return;
+		hihat = { value: e.value };
+		scene.setHihatOpenness(hihatOpenness(padMap, hihat));
+	});
+};
+
+// --- Startup ---
+
+const init = async (): Promise<void> => {
+	scene.render();
+	attachKeyboardFallback();
+
+	const [storedPadMap, storedSound] = await Promise.all([loadPadMap(), load('soundSettings')]);
+	soundValues = parseSoundSettings(storedSound);
+	if (storedPadMap) setPadMap(storedPadMap, false);
+
+	mappingEditor = new MappingEditor(mappingEditorContainer, drumMapFromPadMap(padMap));
+	mappingEditor.render();
+	mappingEditor.onMapChange((map) => setPadMap(applyDrumMapEdit(padMap, map), true));
+	new SettingsPanel(settingsRoot, deviceSelector, soundContainer, mappingEditor);
+
+	setupOverlay.onComplete((map) => {
+		setPadMap(map, true);
+		mappingEditor?.setMap(drumMapFromPadMap(map));
+	});
+
+	await setupMidi();
+	if (!storedPadMap) openSetup();
+	await setupSound();
 };
 
 void init();

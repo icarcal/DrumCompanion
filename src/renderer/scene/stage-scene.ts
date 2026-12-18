@@ -161,6 +161,7 @@ export class StageScene {
     this.pmrem?.dispose();
     this.composer?.passes.forEach((p) => p.dispose());
     this.composer?.dispose();
+    renderer.forceContextLoss();
     renderer.dispose();
     renderer.domElement.remove();
     this.scene.clear();

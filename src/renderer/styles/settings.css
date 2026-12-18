@@ -111,6 +111,83 @@
   box-shadow: 0 0 0 2px rgba(108, 142, 191, 0.3);
 }
 
+/* --- Sound Settings --- */
+
+.sound-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sound-row {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: #b0b0b4;
+}
+
+.sound-row input[type='range'] {
+  width: 100%;
+  accent-color: #6c8ebf;
+}
+
+.kit-select {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #3a3a3e;
+  border-radius: 6px;
+  background-color: #2a2a2e;
+  color: #e0e0e0;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.piece-volumes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0;
+  border-top: 1px solid #2e2e32;
+  border-bottom: 1px solid #2e2e32;
+}
+
+.sound-no-kits,
+.sound-loading,
+.sound-error,
+.sound-credits {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.sound-no-kits { color: #e0b050; }
+.sound-no-kits code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background-color: #2a2a2e;
+  color: #e0e0e0;
+}
+.sound-loading { color: #9ab4d8; }
+.sound-error { color: #e07070; }
+.sound-credits { color: #808086; white-space: pre-line; }
+
+.run-setup {
+  align-self: flex-start;
+  padding: 8px 12px;
+  border: 1px solid #3a3a3e;
+  border-radius: 6px;
+  background-color: #2a2a2e;
+  color: #e0e0e0;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.run-setup:hover {
+  border-color: #5a5a5e;
+}
+
 /* --- Mapping Editor --- */
 
 .mapping-editor-wrapper {
