@@ -1,0 +1,50 @@
+{
+  "id": "muldjord",
+  "name": "MuldjordKit",
+  "sfz": "MuldjordKit 20201018.sfz",
+  "credits": "MuldjordKit by Lars Muldjord (FreePats version), CC BY 4.0, https://freepats.zenvoid.org/Percussion/acoustic-drum-kit.html",
+  "sounds": {
+    "kick:head": [
+      48
+    ],
+    "snare:head": [
+      50
+    ],
+    "snare:rim": [
+      51
+    ],
+    "hihat-closed:head": [
+      52
+    ],
+    "hihat-open:head": [
+      53
+    ],
+    "hihat-pedal:head": [
+      52
+    ],
+    "tom-high:head": [
+      61
+    ],
+    "tom-mid:head": [
+      62
+    ],
+    "tom-low:head": [
+      64
+    ],
+    "crash:head": [
+      58
+    ],
+    "crash:edge": [
+      59
+    ],
+    "ride:head": [
+      56
+    ],
+    "ride:bell": [
+      57
+    ],
+    "ride:edge": [
+      54
+    ]
+  }
+}

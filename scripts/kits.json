@@ -14,5 +14,29 @@
     "archive": "tar.bz2",
     "subdir": "",
     "license": "CC BY-SA 3.0 (Alexander Holm, https://archive.org/details/SalamanderDrumkit)"
+  },
+  {
+    "id": "avl-red-zeppelin",
+    "name": "AVL Drumkits - Red Zeppelin",
+    "url": "https://www.bandshed.net/sounds/AVLDrumkits_SFZ/RED_ZEPPELIN_2023_repack.zip",
+    "archive": "zip",
+    "subdir": "",
+    "license": "CC BY-SA 3.0 (Glen MacArthur, https://www.bandshed.net/avldrumkits/)"
+  },
+  {
+    "id": "avl-blonde-bop",
+    "name": "AVL Drumkits - Blonde Bop",
+    "url": "https://www.bandshed.net/sounds/AVLDrumkits_SFZ/BLONDE_BOP_SFZ.zip",
+    "archive": "zip",
+    "subdir": "",
+    "license": "CC BY-SA 3.0 (Glen MacArthur, https://www.bandshed.net/avldrumkits/)"
+  },
+  {
+    "id": "muldjord",
+    "name": "MuldjordKit (FreePats)",
+    "url": "https://github.com/freepats/muldjordkit/releases/download/2020-10-18/MuldjordKit-SFZ+FLAC-20201018.7z",
+    "archive": "7z",
+    "subdir": "",
+    "license": "CC BY 4.0 (Lars Muldjord / FreePats, https://freepats.zenvoid.org/Percussion/acoustic-drum-kit.html)"
   }
 ]

@@ -1,0 +1,50 @@
+{
+  "id": "avl-red-zeppelin",
+  "name": "AVL Red Zeppelin",
+  "sfz": "Red_Zeppelin_2023_repack.sfz",
+  "credits": "AVL Drumkits - Red Zeppelin by Glen MacArthur, CC BY-SA 3.0, https://www.bandshed.net/avldrumkits/",
+  "sounds": {
+    "kick:head": [
+      36
+    ],
+    "snare:head": [
+      38
+    ],
+    "snare:rim": [
+      37
+    ],
+    "hihat-closed:head": [
+      42
+    ],
+    "hihat-open:head": [
+      46
+    ],
+    "hihat-pedal:head": [
+      44
+    ],
+    "tom-high:head": [
+      45
+    ],
+    "tom-mid:head": [
+      45
+    ],
+    "tom-low:head": [
+      41
+    ],
+    "crash:head": [
+      49
+    ],
+    "crash:edge": [
+      57
+    ],
+    "ride:head": [
+      51
+    ],
+    "ride:bell": [
+      53
+    ],
+    "ride:edge": [
+      59
+    ]
+  }
+}
