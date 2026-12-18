@@ -47,8 +47,8 @@ const UNDO_ICON =
 const RESET_ICON =
   '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg>';
 
-/** The scene's highlight works on drum pieces: the hi-hat is any hi-hat id; the throne has none. */
-const highlightId = (p: LayoutPiece): DrumPieceId | null => (p === 'throne' ? null : p === 'hihat' ? 'hihat-closed' : p);
+/** The scene's highlight works on drum pieces: the hi-hat is any hi-hat id. */
+const highlightId = (p: LayoutPiece): DrumPieceId => (p === 'hihat' ? 'hihat-closed' : p);
 
 /** The "Customize kit" drawer: edits the KitLook live on the 3D stage. */
 export class KitCustomizer {

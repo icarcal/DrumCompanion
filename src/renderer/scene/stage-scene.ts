@@ -150,7 +150,7 @@ export class StageScene {
     return parseKitLook(this.look);
   }
 
-  /** The layout piece (kick, crash, throne, ...) under a viewport point, or null. Hidden pieces are skipped. */
+  /** The layout piece (kick, crash, ride, ...) under a viewport point, or null. Hidden pieces are skipped. */
   pickPiece(clientX: number, clientY: number): LayoutPiece | null {
     const renderer = this.renderer;
     if (!renderer) return null;

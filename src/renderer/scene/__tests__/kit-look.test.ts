@@ -125,6 +125,14 @@ describe('parseKitLook', () => {
     expect(((look.layout as Record<string, Record<string, unknown>>).kick).foo).toBeUndefined();
   });
 
+  it('accepts stored looks that still have a throne layout and drops it', () => {
+    const look = parseKitLook({ layout: { throne: { visible: false, x: 0.3 }, kick: { x: 0.2 } } });
+    expect((look.layout as Record<string, unknown>).throne).toBeUndefined();
+    expect(Object.keys(look.layout)).toEqual([...LAYOUT_PIECES]);
+    expect(look.layout.kick.x).toBe(0.2);
+    expect(LAYOUT_PIECES as readonly string[]).not.toContain('throne');
+  });
+
   it('parses per-drum shell overrides, keeping only valid fields of known drums', () => {
     const look = parseKitLook({
       shellOverrides: {

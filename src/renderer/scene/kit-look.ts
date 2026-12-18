@@ -15,8 +15,8 @@ export type SnareShell = 'chrome' | 'match';
 
 /** Drums that have a shell (and so a shell override). */
 export type ShellDrum = 'kick' | 'snare' | 'tom-high' | 'tom-mid' | 'tom-low';
-/** Every piece that can be moved, scaled, spun or hidden. Same ids as VisualPiece, plus the throne. */
-export type LayoutPiece = 'kick' | 'snare' | 'hihat' | 'tom-high' | 'tom-mid' | 'tom-low' | 'crash' | 'ride' | 'throne';
+/** Every piece that can be moved, scaled, spun or hidden. Same ids as VisualPiece. Stored looks may still have a `throne` key: parseKitLook drops it. */
+export type LayoutPiece = 'kick' | 'snare' | 'hihat' | 'tom-high' | 'tom-mid' | 'tom-low' | 'crash' | 'ride';
 
 export interface ShellLook {
   finish: ShellFinish;
@@ -87,7 +87,7 @@ export const RUG_PATTERNS: readonly RugPattern[] = ['rings', 'plain', 'none'];
 export const FLOOR_TYPES: readonly FloorType[] = ['wood', 'dark', 'concrete'];
 export const SNARE_SHELLS: readonly SnareShell[] = ['chrome', 'match'];
 export const SHELL_DRUMS: readonly ShellDrum[] = ['kick', 'snare', 'tom-high', 'tom-mid', 'tom-low'];
-export const LAYOUT_PIECES: readonly LayoutPiece[] = ['kick', 'snare', 'hihat', 'tom-high', 'tom-mid', 'tom-low', 'crash', 'ride', 'throne'];
+export const LAYOUT_PIECES: readonly LayoutPiece[] = ['kick', 'snare', 'hihat', 'tom-high', 'tom-mid', 'tom-low', 'crash', 'ride'];
 
 /**
  * Clamps. x/z: ±1 m keeps every piece on the rug and in frame; y: ±0.4 m keeps stands on the floor

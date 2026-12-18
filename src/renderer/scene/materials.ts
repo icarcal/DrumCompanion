@@ -28,7 +28,6 @@ export interface KitMaterials {
   bronze: THREE.MeshStandardMaterial;
   kickFront: THREE.MeshStandardMaterial;
   shellInside: THREE.MeshStandardMaterial;
-  throne: THREE.MeshStandardMaterial;
 }
 
 const role = <M extends THREE.Material>(m: M, r: LookRole): M => {
@@ -55,7 +54,6 @@ export function createMaterials(): KitMaterials {
     ),
     kickFront: role(new THREE.MeshStandardMaterial({ roughness: 0.35 }), 'kickFront'),
     shellInside: new THREE.MeshStandardMaterial({ color: 0xb08a5a, roughness: 0.8, side: THREE.BackSide }),
-    throne: new THREE.MeshStandardMaterial({ color: 0x101012, roughness: 0.55 }),
   };
 }
 

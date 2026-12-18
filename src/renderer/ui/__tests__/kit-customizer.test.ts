@@ -134,7 +134,7 @@ describe('tabs render a control for every field', () => {
   it('Layout', () => {
     tab('layout');
     expect(fields()).toEqual(expect.arrayContaining(['piece', 'layout.visible', 'layout.x', 'layout.y', 'layout.z', 'layout.scale', 'layout.rotY']));
-    expect(root.querySelectorAll('.kc-chip')).toHaveLength(9);
+    expect(root.querySelectorAll('.kc-chip')).toHaveLength(8);
   });
   it('Presets', () => {
     tab('presets');

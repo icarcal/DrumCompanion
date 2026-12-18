@@ -37,7 +37,6 @@ export const PIECE_NAMES: Record<LayoutPiece, string> = {
   'tom-low': 'Floor tom',
   crash: 'Crash',
   ride: 'Ride',
-  throne: 'Throne',
 };
 
 const FINISH_NAMES: Record<ShellFinish, string> = { sparkle: 'Sparkle', gloss: 'Gloss', satin: 'Satin', wood: 'Wood', pearl: 'Pearl' };

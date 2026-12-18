@@ -6,7 +6,9 @@ import type { LayoutPiece } from './kit-look';
 
 /**
  * Geometry builders for the stage, ported from the approved mockup.
- * Mirrored layout: hi-hat and snare on the screen's left, ride and floor tom on the right.
+ * Drummer's view: the camera (+z) sits where the drummer does, so hi-hat and snare are on the screen's
+ * left, ride and floor tom on the right, batter heads and pedals face the camera and the kick's logo
+ * head faces away (-z), toward the audience.
  * tom-high is the left rack tom, tom-mid the right one.
  *
  * Every piece and its stand live in a layout group (see `layouts`) so the look's layout can move,
@@ -117,6 +119,8 @@ export class KitBuilder {
     o: {
       r: number; depth: number; pos: THREE.Vector3; tilt?: number; yaw?: number; roll?: number; snare?: boolean;
       batter?: THREE.MeshStandardMaterial; reso?: THREE.MeshStandardMaterial; lugsPer?: number; claws?: boolean;
+      /** Spin the resonant head's texture half a turn, so a logo reads upright from behind the drum. */
+      resoUpright?: boolean;
     },
   ): THREE.Group {
     const { r, depth, tilt = 0, yaw = 0, roll = 0, snare = false, lugsPer = 22, claws = false } = o;
@@ -136,6 +140,7 @@ export class KitBuilder {
     g.add(top);
     const bottom = this.mesh(new THREE.CircleGeometry(r * 0.99, 96), reso, g);
     bottom.rotation.x = Math.PI / 2;
+    if (o.resoUpright) bottom.rotation.z = Math.PI;
     bottom.position.y = -depth / 2;
     for (const y of [depth / 2 + 0.008, -depth / 2 - 0.008]) {
       const hoop = this.mesh(new THREE.TorusGeometry(r + 0.006, claws ? 0.022 : 0.012, 12, 96), this.m.hoop, g);
@@ -249,11 +254,77 @@ export class KitBuilder {
     this.root.add(pivot);
     this.tripod(x, z, y - 0.07, 0.38, 0.4);
     this.rod(V(x, y - 0.07, z), V(x, y + 0.3, z), 0.006);
-    const pedal = this.mesh(new THREE.BoxGeometry(0.12, 0.02, 0.32), this.m.darkMetal);
-    pedal.position.set(x + 0.08, 0.06, z - 0.32);
-    pedal.rotation.x = -0.22;
+    this.hihatPedal(x, z);
     this.pieces.hihat = { kind: 'hihat', group: pivot, top: topC, bottom: botC, baseRot: pivot.rotation.clone(), mats: [topC.material, botC.material], motion: restingMotion() };
     tagPiece(pivot, 'hihat');
+  }
+
+  /** A footboard on the floor, heel at `heelZ` (drummer side), toe raised toward -z. Returns the toe point. */
+  private footboard(x: number, heelZ: number, len: number, w: number, toeY: number): THREE.Vector3 {
+    const { darkMetal, chrome, rubber } = this.m;
+    const heel = V(x, 0.03, heelZ);
+    const toe = V(x, toeY, heelZ - len);
+    const board = this.mesh(new THREE.BoxGeometry(w, 0.014, heel.distanceTo(toe)), darkMetal);
+    board.position.copy(heel).add(toe).multiplyScalar(0.5);
+    board.rotation.x = Math.atan2(toeY - 0.03, len);
+    board.castShadow = true;
+    // grip ridges, toe stop and heel hinge
+    for (let i = 1; i <= 4; i++) {
+      const p = heel.clone().lerp(toe, i / 5);
+      const ridge = this.mesh(new THREE.BoxGeometry(w * 0.8, 0.006, 0.012), chrome);
+      ridge.position.set(p.x, p.y + 0.01, p.z);
+      ridge.rotation.x = board.rotation.x;
+    }
+    const hinge = this.mesh(new THREE.CylinderGeometry(0.018, 0.018, w + 0.02, 12), chrome);
+    hinge.rotation.z = Math.PI / 2;
+    hinge.position.set(x, 0.022, heelZ + 0.01);
+    const heelPlate = this.mesh(new THREE.BoxGeometry(w + 0.01, 0.012, 0.09), darkMetal);
+    heelPlate.position.set(x, 0.008, heelZ + 0.05);
+    const pad = this.mesh(new THREE.BoxGeometry(w + 0.02, 0.008, 0.03), rubber);
+    pad.position.set(x, 0.006, heelZ + 0.1);
+    return toe;
+  }
+
+  /** Kick pedal on the drummer's side of a kick whose batter head is at z = `headZ`. */
+  private kickPedal(headZ: number): void {
+    const { darkMetal, chrome, felt } = this.m;
+    const frameZ = headZ + 0.1;
+    const axleY = 0.3;
+    // base plate under the frame, clamp on the batter hoop
+    const plate = this.mesh(new THREE.BoxGeometry(0.3, 0.012, 0.13), darkMetal);
+    plate.position.set(0, 0.008, frameZ - 0.02);
+    const clamp = this.mesh(new THREE.BoxGeometry(0.08, 0.04, 0.05), darkMetal);
+    clamp.position.set(0, 0.03, headZ + 0.02);
+    // two posts and the axle across them, with bearing housings
+    for (const s of [-1, 1]) {
+      this.rod(V(s * 0.12, 0.01, frameZ), V(s * 0.12, axleY + 0.03, frameZ), 0.014, darkMetal);
+      this.mesh(new THREE.SphereGeometry(0.024, 12, 10), chrome).position.set(s * 0.12, axleY, frameZ);
+    }
+    this.rod(V(-0.12, axleY, frameZ), V(0.12, axleY, frameZ), 0.008);
+    // spring on the left post, cam/sprocket in the middle
+    this.rod(V(-0.12, 0.04, frameZ + 0.025), V(-0.12, axleY - 0.03, frameZ + 0.025), 0.009, chrome);
+    const cam = this.mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.03, 20), darkMetal);
+    cam.rotation.z = Math.PI / 2;
+    cam.position.set(0, axleY, frameZ);
+    // footboard and the chain from its toe up to the cam
+    const toe = this.footboard(0, frameZ + 0.4, 0.38, 0.1, 0.1);
+    this.rod(toe, V(0, axleY - 0.02, frameZ + 0.035), 0.007, chrome);
+    // beater: shaft from the axle up to a felt head resting on the batter head
+    const beaterR = 0.038;
+    const beaterLen = 0.05;
+    const beater = V(0, 0.55, headZ + 0.012 + beaterLen / 2);
+    this.rod(V(0, axleY, frameZ), beater, 0.006);
+    const head = this.mesh(new THREE.CylinderGeometry(beaterR, beaterR, beaterLen, 20), felt);
+    head.rotation.x = Math.PI / 2;
+    head.position.copy(beater);
+    head.castShadow = true;
+  }
+
+  /** Hi-hat pedal: footboard pointing at the drummer, pull rod up the stand. */
+  private hihatPedal(x: number, z: number): void {
+    const toe = this.footboard(x, z + 0.42, 0.36, 0.1, 0.1);
+    this.mesh(new THREE.BoxGeometry(0.16, 0.012, 0.08), this.m.darkMetal).position.set(x, 0.008, z + 0.02);
+    this.rod(toe, V(x, 0.14, z), 0.008);
   }
 
   floorAndRug(): void {
@@ -273,12 +344,11 @@ export class KitBuilder {
   kit(hihatGap: number): void {
     const { m } = this;
     this.inLayout('kick', V(0, 0, 0), () => {
-      this.drum('kick', { r: 0.56, depth: 0.46, pos: V(0, 0.6, 0), tilt: Math.PI / 2, batter: m.kickFront, reso: m.head, claws: true, lugsPer: 18 });
-      // kick spurs + pedal
-      for (const s of [-1, 1]) this.rod(V(s * 0.45, 0.45, 0.05), V(s * 0.72, 0.02, 0.25), 0.014);
-      const pedalPlate = this.mesh(new THREE.BoxGeometry(0.14, 0.02, 0.36), m.darkMetal);
-      pedalPlate.position.set(0, 0.05, -0.45);
-      pedalPlate.rotation.x = -0.2;
+      // batter (coated) head toward the drummer/camera; the logo front head faces the audience (-z)
+      this.drum('kick', { r: 0.56, depth: 0.46, pos: V(0, 0.6, 0), tilt: Math.PI / 2, batter: m.head, reso: m.kickFront, resoUpright: true, claws: true, lugsPer: 18 });
+      // spurs near the front (audience) hoop, angled out and forward
+      for (const s of [-1, 1]) this.rod(V(s * 0.45, 0.42, -0.12), V(s * 0.74, 0.02, -0.34), 0.014);
+      this.kickPedal(0.23);
       // tom mount post on the kick; each tom carries its own arm
       this.rod(V(0, 1.06, -0.05), V(0, 1.16, -0.05), 0.022, m.darkMetal);
     });
@@ -316,13 +386,6 @@ export class KitBuilder {
     this.inLayout('ride', V(1.6, 0, -0.35), () =>
       this.cymbal('ride', { r: 0.55, pos: V(1.3, 1.88, -0.15), base: V(1.6, 0, -0.35), tilt: 0.45, roll: -0.28, opts: { bell: 0.22, bellH: 0.07, bow: 0.05, thick: 0.008 } }),
     );
-    // throne behind the kit
-    this.inLayout('throne', V(0.05, 0, -1.05), () => {
-      const seat = this.mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.1, 40), m.throne);
-      seat.position.set(0.05, 0.72, -1.05);
-      seat.castShadow = true;
-      this.tripod(0.05, -1.05, 0.67, 0.36);
-    });
   }
 }
 
