@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>DrumCompanion – 3D stage view v2</title>
+<style>
+  html,body{margin:0;height:100%;background:#030304;color:#ddd;font-family:system-ui,sans-serif;overflow:hidden}
+  #c{position:fixed;inset:0}
+  #hud{position:fixed;left:20px;top:16px;max-width:520px;pointer-events:none}
+  #hud h2{margin:0 0 6px;font-size:20px;color:#fff}
+  #hud p{margin:0;font-size:13px;opacity:.8;line-height:1.45}
+  #keys{position:fixed;left:20px;bottom:16px;font-size:12px;opacity:.75}
+  #keys b{display:inline-block;min-width:16px;padding:2px 6px;margin:0 2px;border:1px solid #555;border-radius:4px;background:#111;color:#fff;text-align:center}
+  #last{position:fixed;right:20px;bottom:16px;font-size:14px;color:#ffd27a}
+  #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;opacity:.6}
+  button{pointer-events:auto;margin-top:10px;background:#1b1b22;color:#fff;border:1px solid #444;border-radius:6px;padding:6px 12px;cursor:pointer}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="loading">Loading studio lighting…</div>
+<div id="hud">
+  <h2>Stage view v2: mirrored, more detail</h2>
+  <p>Hi-hat and snare on the left, ride and floor tom on the right. Added: real studio lighting, hammered and lathed cymbals with felts and boom stands, coated heads, tension rods, a hi-hat stand and pedals, a throne, wood floor, light beams and glow. Still built from code; a real 3D model would go further.</p>
+  <button id="demo">Pause demo beat</button>
+</div>
+<div id="keys">Play it: <b>A</b> kick <b>S</b> snare <b>D</b> hi-hat <b>J</b> <b>K</b> toms <b>L</b> floor tom <b>Space</b> crash <b>R</b> ride, or click a piece</div>
+<div id="last"></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.8;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x040406);
+scene.fog = new THREE.FogExp2(0x040406, 0.055);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.6;
+new RGBELoader().load('https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/studio_small_09_1k.hdr',
+  (hdr) => { hdr.mapping = THREE.EquirectangularReflectionMapping; scene.environment = hdr; tuneEnv(); document.getElementById('loading').remove(); },
+  undefined,
+  () => document.getElementById('loading').remove());
+
+const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
+camera.position.set(0, 2.0, 6.6);
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 1.05, 0);
+controls.enableDamping = true;
+controls.minAzimuthAngle = -0.7; controls.maxAzimuthAngle = 0.7;
+controls.minPolarAngle = 1.0; controls.maxPolarAngle = 1.52;
+controls.enableZoom = false; controls.enablePan = false;
+
+// ---------- canvas texture helpers ----------
+function canvasTex(size, draw, { srgb = true, repeat } = {}) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = size;
+  draw(cv.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(cv);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...repeat); }
+  t.anisotropy = 8;
+  return t;
+}
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+// ---------- lights ----------
+scene.add(new THREE.HemisphereLight(0x8a90b0, 0x120a06, 0.15));
+const key = new THREE.SpotLight(0xffe6c8, 200, 22, 0.42, 0.55, 1.5);
+key.position.set(1.8, 7.5, 4.2); key.target.position.set(0, 0.9, 0);
+key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0003; key.shadow.radius = 4;
+scene.add(key, key.target);
+const fill = new THREE.SpotLight(0xcfd8ff, 60, 20, 0.6, 0.8, 1.5); fill.position.set(-4, 3, 5); fill.target.position.set(0,1,0); scene.add(fill, fill.target);
+const rimL = new THREE.SpotLight(0x4f5dff, 110, 20, 0.5, 0.5, 1.4); rimL.position.set(-4.5, 5, -3.5); rimL.target.position.set(0,1,0); scene.add(rimL, rimL.target);
+const rimR = new THREE.SpotLight(0xff2f5e, 80, 20, 0.5, 0.5, 1.4); rimR.position.set(4.5, 5, -3.5); rimR.target.position.set(0,1,0); scene.add(rimR, rimR.target);
+
+// visible light beams (stage haze)
+function beam(from, to, color, radius, opacity) {
+  const len = from.distanceTo(to);
+  const geo = new THREE.ConeGeometry(radius, len, 48, 1, true); geo.translate(0, -len/2, 0);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    uniforms: { color: { value: new THREE.Color(color) }, opacity: { value: opacity }, len: { value: len } },
+    vertexShader: `varying float vY; varying vec3 vN; varying vec3 vV;
+      void main(){ vY = position.y; vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
+    fragmentShader: `uniform vec3 color; uniform float opacity; uniform float len; varying float vY; varying vec3 vN; varying vec3 vV;
+      void main(){ float along = 1. + vY/len; float edge = pow(abs(dot(vN, vV)), 1.6); gl_FragColor = vec4(color, opacity * edge * along * along); }`,
+  });
+  const m = new THREE.Mesh(geo, mat); m.position.copy(from);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0,-1,0), to.clone().sub(from).normalize());
+  scene.add(m);
+}
+beam(new THREE.Vector3(-4.5, 6.5, -3.5), new THREE.Vector3(-0.4, 0, 0.2), 0x4f5dff, 1.6, 0.06);
+beam(new THREE.Vector3(4.5, 6.5, -3.5), new THREE.Vector3(0.4, 0, 0.2), 0xff2f5e, 1.6, 0.05);
+beam(new THREE.Vector3(1.8, 8, 4.2), new THREE.Vector3(0, 0, 0.3), 0xffe6c8, 2.0, 0.02);
+
+// ---------- floor, rug ----------
+const woodMap = canvasTex(1024, (g, s) => {
+  for (let i = 0; i < 16; i++) {
+    const y = i * s / 16, l = rnd(9, 15);
+    g.fillStyle = `hsl(24,32%,${l}%)`; g.fillRect(0, y, s, s / 16);
+    for (let k = 0; k < 140; k++) { g.strokeStyle = `rgba(0,0,0,${rnd(.04,.16)})`; g.lineWidth = rnd(.5, 2); g.beginPath(); const yy = y + rnd(0, s/16); g.moveTo(0, yy); g.bezierCurveTo(s*.3, yy + rnd(-3,3), s*.6, yy + rnd(-3,3), s, yy + rnd(-2,2)); g.stroke(); }
+    g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, y, s, 2);
+    g.fillRect(rnd(0, s), y, 2, s / 16);
+  }
+}, { repeat: [5, 5] });
+const floor = new THREE.Mesh(new THREE.CircleGeometry(14, 96), new THREE.MeshStandardMaterial({ map: woodMap, roughness: 0.38, metalness: 0 }));
+floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; scene.add(floor);
+const rugMap = canvasTex(512, (g, s) => {
+  g.fillStyle = '#2b1216'; g.fillRect(0,0,s,s);
+  for (let i = 0; i < 30000; i++) { g.fillStyle = `rgba(${rnd(20,90)},${rnd(5,25)},${rnd(10,30)},.5)`; g.fillRect(rnd(0,s), rnd(0,s), 1.5, 1.5); }
+  g.strokeStyle = 'rgba(200,150,90,.25)'; g.lineWidth = 6; for (const r of [0.47, 0.44]) { g.beginPath(); g.arc(s/2, s/2, s*r, 0, Math.PI*2); g.stroke(); }
+});
+const rug = new THREE.Mesh(new THREE.CircleGeometry(2.7, 96), new THREE.MeshStandardMaterial({ map: rugMap, roughness: 1 }));
+rug.rotation.x = -Math.PI/2; rug.position.y = 0.006; rug.receiveShadow = true; scene.add(rug);
+
+// ---------- materials ----------
+const wrapMap = canvasTex(512, (g, s) => {
+  const grd = g.createLinearGradient(0, 0, s, 0);
+  grd.addColorStop(0, '#3d070d'); grd.addColorStop(.5, '#6a0f18'); grd.addColorStop(1, '#3d070d');
+  g.fillStyle = grd; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < 9000; i++) { g.fillStyle = `hsla(${rnd(345,360)},90%,${rnd(25,80)}%,${rnd(.3,1)})`; g.fillRect(rnd(0,s), rnd(0,s), rnd(1,2.5), rnd(1,2.5)); }
+}, { repeat: [4, 1] });
+const shellMat = new THREE.MeshPhysicalMaterial({ map: wrapMap, metalness: 0.55, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.03 });
+const chrome = new THREE.MeshStandardMaterial({ color: 0xf2f4f7, metalness: 1, roughness: 0.08 });
+const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1c1d20, metalness: 0.7, roughness: 0.45 });
+const blackMat = new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.7 });
+const feltMat = new THREE.MeshStandardMaterial({ color: 0x7a1218, roughness: 1 });
+const rubber = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
+
+const headMap = canvasTex(512, (g, s) => {
+  g.fillStyle = '#ece7da'; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < 40000; i++) { g.fillStyle = `rgba(${Math.random()<.5?0:255},${Math.random()<.5?0:250},${Math.random()<.5?0:240},${rnd(.02,.07)})`; g.fillRect(rnd(0,s), rnd(0,s), 1.2, 1.2); }
+  // stick wear in the center
+  const wear = g.createRadialGradient(s*.5, s*.52, 0, s*.5, s*.52, s*.18);
+  wear.addColorStop(0, 'rgba(90,80,60,.22)'); wear.addColorStop(1, 'rgba(90,80,60,0)');
+  g.fillStyle = wear; g.fillRect(0, 0, s, s);
+  g.strokeStyle = 'rgba(60,55,45,.35)'; g.lineWidth = 3; g.beginPath(); g.arc(s/2, s/2, s*.485, 0, Math.PI*2); g.stroke();
+  g.fillStyle = 'rgba(40,40,40,.5)'; g.font = 'italic 600 26px Georgia'; g.textAlign = 'center'; g.fillText('Coated', s/2, s*.84);
+});
+const headBump = canvasTex(256, (g, s) => { g.fillStyle = '#808080'; g.fillRect(0,0,s,s); for (let i = 0; i < 20000; i++) { const v = rnd(90,170)|0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(rnd(0,s), rnd(0,s), 1, 1); } }, { srgb: false });
+const headMat = new THREE.MeshStandardMaterial({ map: headMap, bumpMap: headBump, bumpScale: 0.6, roughness: 0.82 });
+const resoMat = new THREE.MeshStandardMaterial({ color: 0x0d0d0e, roughness: 0.35, metalness: 0.1 });
+
+// cymbal: lathe grooves + hammer marks
+const cymMap = canvasTex(1024, (g, s) => {
+  const c = s / 2, grd = g.createRadialGradient(c, c, 0, c, c, c);
+  grd.addColorStop(0, '#f4d78c'); grd.addColorStop(.17, '#c99a45'); grd.addColorStop(.19, '#8a6224');
+  grd.addColorStop(.22, '#d7aa56'); grd.addColorStop(.7, '#c08e3c'); grd.addColorStop(1, '#9b6c27');
+  g.fillStyle = grd; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < 260; i++) { const a = rnd(0, Math.PI*2), r = rnd(.22, .95) * c; g.fillStyle = `rgba(70,40,10,${rnd(.08,.22)})`; g.beginPath(); g.ellipse(c + Math.cos(a)*r, c + Math.sin(a)*r, rnd(4,9), rnd(3,6), a, 0, Math.PI*2); g.fill(); }
+  g.fillStyle = 'rgba(30,20,10,.55)'; g.font = '700 30px Georgia'; g.textAlign = 'center';
+  g.save(); g.translate(c, c); g.fillText('B20 BRONZE', 0, c * .55); g.restore();
+});
+const cymBump = canvasTex(1024, (g, s) => {
+  const c = s / 2; g.fillStyle = '#808080'; g.fillRect(0, 0, s, s);
+  for (let r = c * .2; r < c; r += 2.2) { const v = rnd(60, 200) | 0; g.strokeStyle = `rgb(${v},${v},${v})`; g.lineWidth = 1.4; g.beginPath(); g.arc(c, c, r, 0, Math.PI*2); g.stroke(); }
+  for (let i = 0; i < 380; i++) { const a = rnd(0, Math.PI*2), r = rnd(.22, .95) * c; const hg = g.createRadialGradient(c+Math.cos(a)*r, c+Math.sin(a)*r, 0, c+Math.cos(a)*r, c+Math.sin(a)*r, 9); hg.addColorStop(0, '#202020'); hg.addColorStop(1, 'rgba(128,128,128,0)'); g.fillStyle = hg; g.beginPath(); g.arc(c+Math.cos(a)*r, c+Math.sin(a)*r, 9, 0, Math.PI*2); g.fill(); }
+}, { srgb: false });
+const bronze = new THREE.MeshStandardMaterial({ map: cymMap, bumpMap: cymBump, bumpScale: 0.9, metalness: 1, roughness: 0.22, side: THREE.DoubleSide });
+
+// ---------- geometry helpers ----------
+const pieces = {}; const clickables = [];
+function rod(a, b, r = 0.016, mat = chrome, parent = scene) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, a.distanceTo(b), 14), mat);
+  m.position.copy(a).add(b).multiplyScalar(0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), b.clone().sub(a).normalize());
+  m.castShadow = true; parent.add(m); return m;
+}
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+function tripod(x, z, h, spread = 0.42, rot = 0) {
+  rod(V(x, 0.08, z), V(x, h, z), 0.022);
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.06, 16), darkMetal); collar.position.set(x, h * 0.28, z); scene.add(collar);
+  for (let i = 0; i < 3; i++) {
+    const a = rot + i * Math.PI * 2 / 3 + Math.PI / 2;
+    const foot = V(x + Math.cos(a) * spread, 0.02, z + Math.sin(a) * spread);
+    rod(V(x, h * 0.28, z), foot, 0.013);
+    rod(V(x, 0.12, z), V(x + Math.cos(a) * spread * 0.55, 0.06, z + Math.sin(a) * spread * 0.55), 0.008);
+    const f = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), rubber); f.position.copy(foot); scene.add(f);
+  }
+  return V(x, h, z);
+}
+// drum: group's local +Y is the batter-head direction
+function drum(id, { r, depth, pos, tilt = 0, yaw = 0, roll = 0, snare = false, batter = headMat, reso = resoMat, lugsPer = 22, claws = false }) {
+  const g = new THREE.Group();
+  const shell = new THREE.Mesh(new THREE.CylinderGeometry(r, r, depth * 0.96, 96, 1, true), snare ? chrome : shellMat.clone());
+  g.add(shell);
+  const inner = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.985, r * 0.985, depth * 0.96, 64, 1, true), new THREE.MeshStandardMaterial({ color: 0xb08a5a, roughness: 0.8, side: THREE.BackSide }));
+  g.add(inner);
+  const top = new THREE.Mesh(new THREE.CircleGeometry(r * 0.99, 96), batter.clone()); top.rotation.x = -Math.PI/2; top.position.y = depth / 2; g.add(top);
+  const bottom = new THREE.Mesh(new THREE.CircleGeometry(r * 0.99, 96), reso); bottom.rotation.x = Math.PI/2; bottom.position.y = -depth / 2; g.add(bottom);
+  for (const y of [depth / 2 + 0.008, -depth / 2 - 0.008]) {
+    const hoop = new THREE.Mesh(new THREE.TorusGeometry(r + 0.006, claws ? 0.022 : 0.012, 12, 96), claws ? shellMat : chrome);
+    hoop.rotation.x = Math.PI/2; hoop.position.y = y; g.add(hoop);
+    if (!claws) { const flange = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.02, r + 0.02, 0.018, 96, 1, true), chrome); flange.position.y = y - Math.sign(y) * 0.01; g.add(flange); }
+  }
+  const lugs = Math.max(6, Math.round(r * lugsPer / 2) * 2);
+  for (let i = 0; i < lugs; i++) {
+    const a = (i + 0.5) / lugs * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a);
+    const lug = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, Math.min(depth * 0.55, 0.12), 6, 10), chrome);
+    lug.position.set(cx * (r + 0.016), 0, cz * (r + 0.016)); g.add(lug);
+    for (const s of [1, -1]) {
+      const yA = s * Math.min(depth * 0.3, 0.07), yB = s * (depth / 2 + 0.02);
+      rod(V(cx * (r + 0.024), yA, cz * (r + 0.024)), V(cx * (r + 0.024), yB, cz * (r + 0.024)), 0.0045, chrome, g);
+      const nut = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.012, 6), chrome); nut.position.set(cx * (r + 0.024), yB, cz * (r + 0.024)); g.add(nut);
+      if (claws) { const claw = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.02), chrome); claw.position.set(cx * (r + 0.02), yB - s * 0.012, cz * (r + 0.02)); claw.lookAt(V(0, claw.position.y, 0)); g.add(claw); }
+    }
+  }
+  if (snare) {
+    const throwoff = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 0.04), chrome); throwoff.position.set(0, 0, r + 0.03); g.add(throwoff);
+    const lever = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.05, 0.012), blackMat); lever.position.set(0.02, 0.02, r + 0.055); g.add(lever);
+  }
+  g.position.copy(pos); g.rotation.set(tilt, yaw, roll, 'YXZ');
+  scene.add(g);
+  top.material.emissive = new THREE.Color(0xffd9a0); top.material.emissiveIntensity = 0;
+  pieces[id] = { type: 'drum', group: g, head: top, base: g.position.clone(), t: 99, v: 1 };
+  g.traverse(o => { if (o.isMesh) { o.userData.piece = id; clickables.push(o); o.castShadow = true; o.receiveShadow = true; } });
+  return g;
+}
+function cymbalMesh(r, { bell = 0.2, bellH = 0.05, bow = 0.045, thick = 0.006 } = {}) {
+  const pts = [], N = 60;
+  const prof = t => t < bell ? bellH * Math.pow(Math.cos(t / bell * Math.PI / 2), 0.7) + bow * (1 - bell) : bow * (1 - t);
+  for (let i = 0; i <= N; i++) { const t = i / N; pts.push(new THREE.Vector2(Math.max(t * r, 0.008), prof(t) + thick * (1 - t * 0.85))); }
+  for (let i = N; i >= 0; i--) { const t = i / N; pts.push(new THREE.Vector2(Math.max(t * r, 0.008), prof(t))); }
+  const geo = new THREE.LatheGeometry(pts, 128);
+  const p = geo.attributes.position, uv = geo.attributes.uv;
+  for (let i = 0; i < p.count; i++) uv.setXY(i, 0.5 + p.getX(i) / (2 * r), 0.5 + p.getZ(i) / (2 * r));
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, bronze.clone()); m.castShadow = true; m.receiveShadow = true;
+  m.material.emissive = new THREE.Color(0xffc060); m.material.emissiveIntensity = 0;
+  return m;
+}
+function hardwareTop(parent, y0) {
+  const f1 = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 16), feltMat); f1.position.y = y0 + 0.075; parent.add(f1);
+  const f2 = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 16), feltMat); f2.position.y = y0 - 0.012; parent.add(f2);
+  const wing = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.025, 0.01), darkMetal); wing.position.y = y0 + 0.1; parent.add(wing);
+  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.15, 8), chrome); sleeve.position.y = y0 + 0.04; parent.add(sleeve);
+}
+// cymbal on a boom stand. pos = cymbal center; base = where the stand stands
+function cymbal(id, { r, pos, base, tilt = 0.25, roll = 0, opts }) {
+  const pivot = new THREE.Group(); pivot.position.copy(pos); pivot.rotation.set(tilt, 0, roll);
+  const m = cymbalMesh(r, opts); pivot.add(m); hardwareTop(pivot, 0.05);
+  scene.add(pivot);
+  const top = tripod(base.x, base.z, pos.y - 0.45);
+  const tilter = V(pos.x, pos.y - 0.08, pos.z);
+  rod(top, top.clone().add(V(0, 0.05, 0)), 0.03, darkMetal);
+  rod(top, tilter, 0.014);
+  const counter = new THREE.Mesh(new THREE.SphereGeometry(0.035, 14, 10), chrome); counter.position.copy(top.clone().sub(tilter.clone().sub(top).multiplyScalar(0.25))); scene.add(counter);
+  rod(top, counter.position, 0.012);
+  rod(tilter, pos, 0.008);
+  pieces[id] = { type: 'cymbal', group: pivot, baseRot: pivot.rotation.clone(), mats: [m.material], t: 99, amp: 0, v: 1 };
+  m.userData.piece = id; clickables.push(m);
+}
+
+// ---------- kit (mirrored: hi-hat + snare on the LEFT of the screen) ----------
+const logoMap = canvasTex(1024, (g, s) => {
+  const c = s / 2;
+  g.fillStyle = '#0a0a0b'; g.fillRect(0, 0, s, s);
+  const sheen = g.createLinearGradient(0, 0, s, s); sheen.addColorStop(0, 'rgba(255,255,255,.06)'); sheen.addColorStop(.5, 'rgba(255,255,255,0)'); g.fillStyle = sheen; g.fillRect(0, 0, s, s);
+  g.strokeStyle = '#7a1420'; g.lineWidth = 18; g.beginPath(); g.arc(c, c, s * .44, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = '#c9a44c'; g.lineWidth = 4; g.beginPath(); g.arc(c, c, s * .415, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = '#ece6d6'; g.textAlign = 'center';
+  g.font = 'italic 700 132px Georgia'; g.fillText('Drum', c, c - 20);
+  g.font = 'italic 400 92px Georgia'; g.fillText('Companion', c, c + 80);
+  // port hole
+  g.fillStyle = '#000'; g.beginPath(); g.arc(c + s * .24, c + s * .26, s * .08, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#bbb'; g.lineWidth = 6; g.stroke();
+});
+const kickFront = new THREE.MeshStandardMaterial({ map: logoMap, roughness: 0.35 });
+
+drum('kick', { r: 0.56, depth: 0.46, pos: V(0, 0.6, 0), tilt: Math.PI / 2, batter: kickFront, reso: headMat, claws: true, lugsPer: 18 });
+// kick spurs + pedal
+for (const s of [-1, 1]) { rod(V(s * 0.45, 0.45, 0.05), V(s * 0.72, 0.02, 0.25), 0.014); }
+const pedalPlate = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, 0.36), darkMetal); pedalPlate.position.set(0, 0.05, -0.45); pedalPlate.rotation.x = -0.2; scene.add(pedalPlate);
+// rack toms (tom-high on the left, tom-mid on the right)
+drum('tom-high', { r: 0.25, depth: 0.22, pos: V(-0.34, 1.42, 0.08), tilt: 0.45, yaw: 0.22 });
+drum('tom-mid', { r: 0.28, depth: 0.24, pos: V(0.36, 1.44, 0.08), tilt: 0.45, yaw: -0.22 });
+const mountTop = V(0, 1.16, -0.05);
+rod(V(0, 1.06, -0.05), mountTop, 0.022, darkMetal);
+rod(mountTop, V(-0.26, 1.28, 0.0), 0.016); rod(mountTop, V(0.27, 1.29, 0.0), 0.016);
+// floor tom on the right, with 3 legs
+drum('tom-low', { r: 0.38, depth: 0.42, pos: V(1.15, 0.8, 0.12), tilt: 0.08 });
+for (let i = 0; i < 3; i++) { const a = i * Math.PI * 2 / 3 + 0.6; rod(V(1.15 + Math.cos(a) * 0.41, 0.78, 0.12 + Math.sin(a) * 0.41), V(1.15 + Math.cos(a) * 0.5, 0.02, 0.12 + Math.sin(a) * 0.5), 0.014); }
+// snare on the left, on a basket stand
+drum('snare', { r: 0.3, depth: 0.14, pos: V(-0.95, 1.02, 0.55), tilt: 0.32, roll: -0.05, snare: true, lugsPer: 34 });
+const snTop = tripod(-0.95, 0.55, 0.9, 0.36);
+for (let i = 0; i < 3; i++) { const a = i * Math.PI * 2 / 3; rod(snTop, V(-0.95 + Math.cos(a) * 0.22, 0.96, 0.55 + Math.sin(a) * 0.22), 0.01); }
+
+// hi-hat (far left), two cymbals on a pedal stand
+{
+  const x = -1.6, z = 0.42, y = 1.32;
+  const pivot = new THREE.Group(); pivot.position.set(x, y, z); pivot.rotation.set(0.12, 0, 0);
+  const topC = cymbalMesh(0.33, { bell: 0.22, bellH: 0.04, bow: 0.03 }); topC.position.y = 0.02;
+  const botC = cymbalMesh(0.33, { bell: 0.22, bellH: 0.04, bow: 0.03 }); botC.rotation.x = Math.PI; botC.position.y = -0.006;
+  pivot.add(topC, botC);
+  const clutch = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.05, 14), darkMetal); clutch.position.y = 0.09; pivot.add(clutch);
+  scene.add(pivot);
+  tripod(x, z, y - 0.07, 0.38, 0.4);
+  rod(V(x, y - 0.07, z), V(x, y + 0.3, z), 0.006);
+  const pedal = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 0.32), darkMetal); pedal.position.set(x + 0.08, 0.06, z - 0.32); pedal.rotation.x = -0.22; scene.add(pedal);
+  pieces.hihat = { type: 'hihat', group: pivot, top: topC, baseY: topC.position.y, baseRot: pivot.rotation.clone(), mats: [topC.material, botC.material], t: 99, amp: 0, v: 1 };
+  topC.userData.piece = botC.userData.piece = 'hihat'; clickables.push(topC, botC);
+}
+cymbal('crash', { r: 0.45, pos: V(-0.95, 2.18, -0.25), base: V(-1.25, 0, -0.35), tilt: 0.55, roll: 0.25 });
+cymbal('ride', { r: 0.55, pos: V(1.3, 1.88, -0.15), base: V(1.6, 0, -0.35), tilt: 0.45, roll: -0.28, opts: { bell: 0.22, bellH: 0.07, bow: 0.05, thick: 0.008 } });
+
+// throne behind the kit
+{
+  const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.1, 40), new THREE.MeshStandardMaterial({ color: 0x101012, roughness: 0.55 }));
+  seat.position.set(0.05, 0.72, -1.05); seat.castShadow = true; scene.add(seat);
+  tripod(0.05, -1.05, 0.67, 0.36);
+}
+
+// ---------- reflection strength per material (keeps the studio light from washing things out) ----------
+function tuneEnv() {
+  scene.traverse(o => {
+    if (!o.isMesh || !o.material || o.material.isShaderMaterial) return;
+    const m = o.material;
+    m.envMapIntensity = m.metalness >= 0.99 ? (m.map ? 0.75 : 0.9) : m.metalness > 0.3 ? 0.45 : 0.12;
+  });
+}
+tuneEnv();
+
+// ---------- hit animation ----------
+const names = { kick: 'Kick', snare: 'Snare', hihat: 'Hi-hat', 'tom-high': 'Tom 1', 'tom-mid': 'Tom 2', 'tom-low': 'Floor tom', crash: 'Crash', ride: 'Ride' };
+const last = document.getElementById('last');
+function hit(id, vel = 100) {
+  const p = pieces[id]; if (!p) return;
+  p.t = 0; p.v = vel / 127;
+  if (p.type !== 'drum') p.amp = Math.min(p.type === 'hihat' ? 0.05 : 0.3, p.amp + (p.type === 'hihat' ? 0.03 : 0.16) * p.v);
+  last.textContent = `${names[id]} · velocity ${vel}`;
+}
+const clock = new THREE.Clock();
+function animatePieces(dt) {
+  for (const p of Object.values(pieces)) {
+    p.t += dt;
+    const flash = Math.max(0, 1 - p.t * 6) * p.v;
+    if (p.type === 'drum') {
+      const shake = Math.exp(-p.t * 22) * Math.sin(p.t * 70) * 0.012 * p.v;
+      p.group.position.set(p.base.x, p.base.y + shake, p.base.z);
+      const press = Math.max(0, 1 - p.t * 14) * p.v;
+      p.head.scale.set(1, 1, 1);
+      p.head.position.y = p.head.position.y; // head is a disc; show a quick flash instead of deforming
+      p.head.material.emissiveIntensity = flash * 0.18;
+    } else if (p.type === 'hihat') {
+      p.amp *= Math.exp(-dt * 6);
+      p.group.rotation.x = p.baseRot.x + p.amp * Math.sin(p.t * 30);
+      p.top.position.y = p.baseY + Math.max(0, 0.012 * (1 - p.t * 10)) * p.v;
+      for (const m of p.mats) m.emissiveIntensity = flash * 0.15;
+    } else {
+      p.amp *= Math.exp(-dt * 1.3);
+      p.group.rotation.x = p.baseRot.x + p.amp * Math.sin(p.t * 13) * 0.6;
+      p.group.rotation.z = p.baseRot.z + p.amp * Math.cos(p.t * 10.5) * 0.3;
+      p.group.rotation.y += dt * p.amp * 0.8; // cymbals spin slowly after a hit
+      p.mats[0].emissiveIntensity = flash * 0.15;
+    }
+  }
+}
+
+// ---------- input ----------
+const keymap = { a: 'kick', s: 'snare', d: 'hihat', j: 'tom-high', k: 'tom-mid', l: 'tom-low', ' ': 'crash', r: 'ride' };
+addEventListener('keydown', e => { if (e.repeat) return; const id = keymap[e.key.toLowerCase()]; if (id) { e.preventDefault(); hit(id, 90 + Math.floor(Math.random() * 37)); } });
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(); let downAt = null;
+canvas.addEventListener('pointerdown', e => downAt = [e.clientX, e.clientY]);
+canvas.addEventListener('pointerup', e => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+  mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const h = ray.intersectObjects(clickables)[0]; if (h) hit(h.object.userData.piece, 110);
+});
+
+// ---------- demo beat ----------
+let demoOn = true, step = 0, acc = 0; const bpm = 96, stepDur = 60 / bpm / 2;
+const pattern = [
+  ['kick', 'hihat', 'crash'], ['hihat'], ['snare', 'hihat'], ['hihat'],
+  ['kick', 'hihat'], ['kick', 'hihat'], ['snare', 'hihat'], ['hihat'],
+  ['kick', 'ride'], ['ride'], ['snare', 'ride'], ['ride'],
+  ['kick', 'ride'], ['tom-high'], ['tom-mid'], ['tom-low'],
+];
+document.getElementById('demo').onclick = e => { demoOn = !demoOn; e.target.textContent = demoOn ? 'Pause demo beat' : 'Play demo beat'; };
+
+// ---------- post-processing ----------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.08, 0.3, 0.99);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (demoOn) { acc += dt; while (acc >= stepDur) { acc -= stepDur; for (const id of pattern[step]) hit(id, id === 'hihat' && step % 2 ? 70 : 115); step = (step + 1) % pattern.length; } }
+  animatePieces(dt);
+  controls.update();
+  composer.render();
+});
+</script>
+</body>
+</html>
