@@ -59,7 +59,6 @@
 #define MAX_GAIN 16.0f
 #define CLIP_KNEE 0.8f            /* soft clip is the identity below this */
 #define LINE_MAX_BYTES 8192
-#define FLUSH_TIMEOUT_MS 1000
 #define HEADROOM_LIVE 56          /* above this many live voices, fade the oldest */
 #define MAX_TOTAL_BYTES ((uint64_t)2 << 30) /* 2 GB of decoded audio */
 
@@ -89,7 +88,7 @@ static SampleSlot g_slots[MAX_SAMPLES];
 /* Command ring (stdin thread -> audio thread)                               */
 /* ------------------------------------------------------------------------ */
 
-enum { CMD_PLAY = 1, CMD_CHOKE, CMD_MASTER, CMD_FLUSH };
+enum { CMD_PLAY = 1, CMD_CHOKE, CMD_MASTER };
 
 typedef struct {
   int type;
@@ -98,7 +97,6 @@ typedef struct {
   int32_t key;      /* play: voice key */
   float gain;       /* play, master */
   float fadeMs;     /* choke */
-  uint32_t gen;     /* flush */
 } Cmd;
 
 typedef struct {
@@ -159,7 +157,7 @@ typedef struct {
   float masterTarget;
   float masterStep;
   uint32_t masterRampLeft;
-  _Atomic uint32_t flushAck;
+  uint32_t seenKillGen; /* audio thread's copy of g_killGen */
 } Mixer;
 
 static void mixer_init(Mixer *m, uint32_t rate) {
@@ -169,7 +167,7 @@ static void mixer_init(Mixer *m, uint32_t rate) {
   m->master = m->masterTarget = 1.0f;
   m->masterStep = 0.0f;
   m->masterRampLeft = 0;
-  atomic_store(&m->flushAck, 0);
+  m->seenKillGen = 0;
 }
 
 static void mixer_kill_all(Mixer *m) {
@@ -280,10 +278,6 @@ static void mixer_apply(Mixer *m, const Cmd *c) {
     case CMD_PLAY: mixer_play(m, c->sample, c->gain, c->group, c->key); break;
     case CMD_CHOKE: mixer_choke(m, c->group, c->fadeMs); break;
     case CMD_MASTER: mixer_master(m, c->gain); break;
-    case CMD_FLUSH:
-      mixer_kill_all(m);
-      atomic_store_explicit(&m->flushAck, c->gen, memory_order_release);
-      break;
     default: break;
   }
 }
@@ -370,11 +364,24 @@ static ma_device g_dev;
 static int g_devOpen = 0;
 static _Atomic int g_closing = 0;
 static _Atomic int g_lostReported = 0; /* {"event":"stopped"} sent, "started" not yet */
-static uint32_t g_flushGen = 0;
+/* Buffer-lifetime handshake with the audio thread. The callback sets
+ * g_inCallback, then reads g_killGen; when it changed it kills every voice
+ * before touching any. unload_all unpublishes, bumps g_killGen, then waits
+ * until g_inCallback is clear before freeing. Both sides use seq_cst, so
+ * either the callback sees the new generation or the unloader sees it busy. */
+static _Atomic int g_inCallback = 0;
+static _Atomic uint32_t g_killGen = 0;
+/* Last requested master gain (float bits), re-applied by the callback after
+ * the device restarts on its own (g_masterResync). */
+static _Atomic uint32_t g_lastMasterBits = 0x3f800000u; /* 1.0f */
+static _Atomic int g_masterResync = 0;
+/* Self-test hooks (NULL / default in production). */
+static void (*g_testAfterGenCheck)(void) = NULL;
+static void sample_free_default(float *p, size_t n) { (void)n; free(p); }
+static void (*g_sampleFree)(float *, size_t) = sample_free_default;
 static Sample g_owned[MAX_SAMPLES]; /* stdin thread's view; frees from here */
 static uint64_t g_totalBytes = 0;   /* decoded audio currently held */
 static uint64_t g_hotErrors = 0;    /* play/choke/master/line errors sent as events */
-static int g_lastUnloadPath = 0;    /* 0 direct, 1 flush handshake, 2 device stop */
 
 #ifdef _WIN32
 static CRITICAL_SECTION g_outLock;
@@ -421,12 +428,31 @@ static void event_error(const char *cmd, const char *msg) {
   out_line(buf);
 }
 
+static float bits_to_float(uint32_t b) { float f; memcpy(&f, &b, sizeof f); return f; }
+static uint32_t float_to_bits(float f) { uint32_t b; memcpy(&b, &f, sizeof b); return b; }
+
+/* The callback body, shared by the real device callback and the self-test's
+ * fake audio thread. */
+static void callback_body(float *out, uint32_t frames) {
+  atomic_store(&g_inCallback, 1);                /* seq_cst: before the gen load */
+  uint32_t gen = atomic_load(&g_killGen);
+  if (gen != g_mixer.seenKillGen) {
+    mixer_kill_all(&g_mixer);                    /* voices may point at freed buffers */
+    g_mixer.seenKillGen = gen;
+  }
+  if (g_testAfterGenCheck) g_testAfterGenCheck();
+  if (atomic_exchange(&g_masterResync, 0))
+    mixer_master(&g_mixer, bits_to_float(atomic_load(&g_lastMasterBits)));
+  mixer_process(&g_mixer, &g_ring, out, frames);
+  atomic_store_explicit(&g_inCallback, 0, memory_order_release);
+}
+
 static void audio_cb(ma_device *d, void *out, const void *in, ma_uint32 frames) {
   (void)d; (void)in;
 #ifdef HAVE_SSE_CSR
   _mm_setcsr(_mm_getcsr() | 0x8040); /* flush-to-zero + denormals-are-zero */
 #endif
-  mixer_process(&g_mixer, &g_ring, (float *)out, frames);
+  callback_body((float *)out, frames);
   uint32_t live = 0;
   for (int i = 0; i < MAX_VOICES; i++) live += (uint32_t)g_mixer.voices[i].active;
   atomic_store_explicit(&g_liveVoices, live, memory_order_relaxed);
@@ -440,7 +466,13 @@ static void report_stopped(void) {
   if (!atomic_exchange(&g_lostReported, 1)) out_line("{\"event\":\"stopped\"}");
 }
 static void report_started(void) {
-  if (atomic_exchange(&g_lostReported, 0)) out_line("{\"event\":\"started\"}");
+  if (atomic_exchange(&g_lostReported, 0)) {
+    /* Restarted after a stop that was not ours: drop stale voices (their
+     * tails must not resume) and re-apply the last requested master. */
+    atomic_fetch_add(&g_killGen, 1);
+    atomic_store(&g_masterResync, 1);
+    out_line("{\"event\":\"started\"}");
+  }
 }
 
 static void notify_cb(const ma_device_notification *n) {
@@ -469,9 +501,6 @@ static void device_close(void) {
 static int audio_running(void) {
   return g_devOpen && ma_device_is_started(&g_dev);
 }
-
-/* Whether a consumer drains the ring; the self-test swaps in a fake. */
-static int (*g_consumerRunning)(void) = audio_running;
 
 /* Hot-path gate: an open device that stopped without our close (unplugged
  * device chosen by index) drops the command and reports "stopped" once. */
@@ -550,6 +579,7 @@ static void cmd_master(char *args) {
     event_error("master", "usage: master <gain 0..16>");
     return;
   }
+  atomic_store(&g_lastMasterBits, float_to_bits(gain)); /* re-applied after a device restart */
   if (!g_devOpen) { g_mixer.master = g_mixer.masterTarget = gain; g_mixer.masterRampLeft = 0; return; }
   if (!device_live()) return;
   Cmd c = { .type = CMD_MASTER, .gain = gain };
@@ -770,43 +800,24 @@ static void sleep_ms(unsigned ms) {
 #endif
 }
 
-/* Frees every sample. Unpublishes them, then makes sure the audio thread has
- * dropped every voice before freeing: a flush command the audio thread
- * acknowledges, or (if it does not answer) stopping the device. */
+/* Frees every sample. Unpublishes the slots, bumps the kill generation, and
+ * waits until no callback is running: any callback that starts afterwards
+ * sees the new generation and kills every voice before it reads one. This
+ * holds whatever the device is doing (running, stopped, mid-reroute). */
 static int unload_all(void) {
   int count = 0;
   for (int i = 0; i < MAX_SAMPLES; i++) {
     if (g_owned[i].data) count++;
-    atomic_store_explicit(&g_slots[i].data, NULL, memory_order_release);
+    atomic_store(&g_slots[i].data, NULL);
   }
   if (count == 0) return 0;
 
-  int safe = 0;
-  g_lastUnloadPath = 0;
-  if (g_consumerRunning()) {
-    Cmd c = { .type = CMD_FLUSH, .gen = ++g_flushGen };
-    if (ring_push(&g_ring, &c)) {
-      for (int waited = 0; waited < FLUSH_TIMEOUT_MS; waited++) {
-        if (atomic_load_explicit(&g_mixer.flushAck, memory_order_acquire) == g_flushGen) { safe = 1; g_lastUnloadPath = 1; break; }
-        sleep_ms(1);
-      }
-    }
-    if (!safe && g_devOpen) {
-      g_lastUnloadPath = 2;
-      atomic_store(&g_closing, 1);
-      ma_device_stop(&g_dev); /* returns once the callback is no longer running */
-      ring_reset(&g_ring);
-      mixer_kill_all(&g_mixer);
-      ma_device_start(&g_dev);
-      atomic_store(&g_closing, 0);
-    }
-  } else {
-    if (g_devOpen) ring_reset(&g_ring); /* device open but stopped: no consumer */
-    mixer_kill_all(&g_mixer);
-  }
+  atomic_fetch_add(&g_killGen, 1);               /* seq_cst: before the busy load */
+  while (atomic_load(&g_inCallback)) sleep_ms(0); /* a callback lasts < 1 period */
+  if (!g_devOpen) mixer_kill_all(&g_mixer);      /* no device: no audio thread at all */
 
   for (int i = 0; i < MAX_SAMPLES; i++) {
-    free(g_owned[i].data);
+    if (g_owned[i].data) g_sampleFree(g_owned[i].data, (size_t)g_owned[i].frames * g_owned[i].channels);
     g_owned[i].data = NULL;
     g_owned[i].frames = 0;
     g_owned[i].channels = 0;
@@ -890,6 +901,7 @@ static int st_publish(int id, uint32_t frames, uint32_t channels, float (*gen)(u
 
 static float gen_ramp(uint32_t f, int ch) { return (float)(f % 100) / 200.0f * (ch ? -1.0f : 1.0f); }
 static float gen_dc(uint32_t f, int ch) { (void)f; (void)ch; return 0.5f; }
+static float gen_tiny(uint32_t f, int ch) { (void)f; (void)ch; return 0.001f; }
 static float gen_square(uint32_t f, int ch) { return ((f / 24 + (uint32_t)ch) & 1) ? 1.0f : -1.0f; }
 
 static void st_push(Cmd c) { ring_push(&g_ring, &c); }
@@ -912,21 +924,44 @@ static Voice *st_voice(int key) {
   for (int i = 0; i < MAX_VOICES; i++) if (g_mixer.voices[i].active && g_mixer.voices[i].key == key) return &g_mixer.voices[i];
   return NULL;
 }
-static void st_reset(void) { ring_reset(&g_ring); mixer_init(&g_mixer, ENGINE_RATE); }
+static void st_reset(void) {
+  ring_reset(&g_ring);
+  mixer_init(&g_mixer, ENGINE_RATE);
+  g_mixer.seenKillGen = atomic_load(&g_killGen);
+}
 static int approx(float a, float b, float tol) { return fabsf(a - b) <= tol; }
 
 #ifdef _WIN32
-/* Fake audio thread for the offline unload-all handshake test. */
+/* Fake audio thread for the offline unload-all race test. It runs the real
+ * callback body back to back, with irregular gaps that mimic a device
+ * stopping and restarting. Freed buffers are poisoned (and kept) instead of
+ * freed, so any read after "free" shows up as a huge value. */
+#define POISON 1.0e30f
 static _Atomic int g_fakeStop = 0;
 static _Atomic int g_fakeCallbacks = 0;
-static int fake_running(void) { return 1; }
+static _Atomic int g_violations = 0;
+static float *g_quarantine[4096];
+static int g_quarantined = 0;
+static void quarantine_free(float *p, size_t n) {
+  for (size_t i = 0; i < n; i++) p[i] = POISON;
+  if (g_quarantined < 4096) g_quarantine[g_quarantined++] = p; else free(p);
+}
+static void after_gen_check(void) { /* no live voice may point at a freed buffer */
+  for (int i = 0; i < MAX_VOICES; i++)
+    if (g_mixer.voices[i].active && g_mixer.voices[i].data[0] == POISON) atomic_fetch_add(&g_violations, 1);
+}
 static DWORD WINAPI fake_audio_thread(LPVOID arg) {
   (void)arg;
   static float buf[128 * CHANNELS];
+  uint32_t rng = 12345;
   while (!atomic_load(&g_fakeStop)) {
-    mixer_process(&g_mixer, &g_ring, buf, 128);
+    callback_body(buf, 128);
+    for (int s = 0; s < 128 * CHANNELS; s++) if (fabsf(buf[s]) > 0.5f) { atomic_fetch_add(&g_violations, 1); break; }
     atomic_fetch_add(&g_fakeCallbacks, 1);
-    Sleep(1);
+    rng = rng * 1664525u + 1013904223u;
+    uint32_t r = rng >> 24;
+    if (r < 1) Sleep(1);          /* "device stopped" for a while */
+    else if (r < 64) Sleep(0);    /* reschedule */
   }
   return 0;
 }
@@ -1110,33 +1145,59 @@ static int selftest(void) {
   check(soft_clip(0.8f) == 0.8f && soft_clip(-0.3f) == -0.3f, "soft clip is the identity below 0.8");
   check(soft_clip(1000.0f) <= 1.0f && soft_clip(-1000.0f) >= -1.0f && soft_clip(0.0f / 0.0f) == 0.0f, "soft clip bounds +-1 and maps NaN to 0");
 
-  /* 7. Flush command kills voices and acknowledges. */
+  /* 7. Restart after a stop that was not ours: stale voices are dropped and
+   * the last requested master (set while the device was down) is applied. */
   st_reset();
   st_play(1, 1.0f, -1, 1);
-  st_push((Cmd){ .type = CMD_FLUSH, .gen = 42 });
-  mixer_process(&g_mixer, &g_ring, out, 4);
-  check(st_active(-1) == 0 && atomic_load(&g_mixer.flushAck) == 42 && out[0] == 0.0f, "flush kills every voice and acknowledges its generation");
+  callback_body(out, 16);
+  check(st_active(1) == 1, "voice playing before the device loss");
+  atomic_store(&g_lastMasterBits, float_to_bits(0.5f)); /* a master sent while down */
+  atomic_store(&g_lostReported, 1);
+  printf("    (the next line is the engine's own started event)\n");
+  report_started();
+  st_play(1, 1.0f, -1, 2);
+  callback_body(out, 600);
+  check(st_active(1) == 0 && st_active(2) == 1, "restart kills the stale voice; a play queued after it sounds");
+  check(out[2 * 599] == 0.5f * 0.5f && approx(out[0], 0.5f * (1.0f - 0.5f / 480.0f), 1e-6f),
+        "restart re-applies the last master (0.5) with a ramp, not a jump");
+  atomic_store(&g_lastMasterBits, float_to_bits(1.0f));
 
 #ifdef _WIN32
-  /* 8. unload_all end to end against a fake audio thread. */
+  /* 8. unload_all racing a fake audio thread, device "open" (so unload_all
+   * may not touch the voices itself). 2000 load/play/unload cycles. */
+  for (int i = 0; i < 4; i++) { g_sampleFree(g_owned[i].data, 0); g_owned[i].data = NULL; atomic_store(&g_slots[i].data, NULL); }
+  g_totalBytes = 0;
   st_reset();
-  g_consumerRunning = fake_running;
+  g_sampleFree = quarantine_free;
+  g_testAfterGenCheck = after_gen_check;
+  g_devOpen = 1; /* pretend: no g_dev calls happen in unload_all */
   atomic_store(&g_fakeStop, 0);
   HANDLE th = CreateThread(NULL, 0, fake_audio_thread, NULL, 0, NULL);
-  for (int i = 0; i < 10; i++) st_play(1, 0.01f, -1, i);
-  while (atomic_load(&g_fakeCallbacks) < 3) Sleep(1);
-  uint64_t bytesBefore = g_totalBytes;
-  int freed = unload_all();
-  int path = g_lastUnloadPath;
+  int freedOk = 1;
+  uint32_t rng = 777;
+  for (int it = 0; it < 2000; it++) {
+    if (!st_publish(0, 4800, 1, gen_tiny) || !st_publish(1, 4800, 2, gen_tiny)) { freedOk = 0; break; }
+    for (int k = 0; k < 8; k++) st_play(k & 1, 1.0f, -1, it * 8 + k);
+    rng = rng * 1664525u + 1013904223u;
+    for (volatile uint32_t spin = 0; spin < (rng >> 20); spin++) {}
+    if (unload_all() != 2) freedOk = 0;
+  }
+  int cbBefore = atomic_load(&g_fakeCallbacks);
+  while (atomic_load(&g_fakeCallbacks) < cbBefore + 2) Sleep(1); /* let it run past the last unload */
   atomic_store(&g_fakeStop, 1);
   WaitForSingleObject(th, INFINITE);
   CloseHandle(th);
-  g_consumerRunning = audio_running;
-  int allNull = 1;
-  for (int i = 0; i < 4; i++) if (g_owned[i].data || atomic_load(&g_slots[i].data)) allNull = 0;
-  check(freed == 4 && path == 1 && bytesBefore > 0 && g_totalBytes == 0 && allNull,
-        "unload-all with a running audio thread: flush handshake acked, 4 samples freed, slots cleared");
-  check(st_active(-1) == 0, "unload-all left no voice pointing at freed memory");
+  g_devOpen = 0;
+  g_testAfterGenCheck = NULL;
+  g_sampleFree = sample_free_default;
+  printf("    race: %d fake callbacks, %d buffers poisoned, %d violations\n", atomic_load(&g_fakeCallbacks), g_quarantined, atomic_load(&g_violations));
+  check(freedOk && g_quarantined == 4000 && g_totalBytes == 0, "2000 load/play/unload cycles against a running fake callback: every buffer freed");
+  check(atomic_load(&g_violations) == 0, "no callback ever read a freed (poisoned) buffer");
+  check(st_active(-1) == 0, "no voice is left pointing at a freed buffer");
+  for (int i = 0; i < g_quarantined; i++) free(g_quarantine[i]);
+  g_quarantined = 0;
+  st_publish(0, 1000, 2, gen_ramp);
+  atomic_store(&g_slots[0].data, NULL); /* published then hidden, for the next check */
 #endif
 
   /* Unpublished sample: a queued play is ignored by the audio thread. */
