@@ -87,53 +87,101 @@ body {
   max-width: 480px;
 }
 
-.status-block {
+/* --- Header toolbar: device chip, Customize, Settings (one row) --- */
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  align-self: start;
+}
+
+.toolbar > * {
+  flex: none;
+}
+
+.device-chip {
   display: grid;
-  gap: 6px;
-  justify-items: end;
-  text-align: right;
-  margin-right: 60px;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  align-items: center;
+  height: 44px;
+  padding: 0 16px 0 14px;
+  max-width: 280px;
+  border-radius: 999px;
+  border: 1px solid var(--stroke);
+  background: rgba(17, 24, 32, 0.72);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
 }
 
 .status-label {
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.18em;
-  color: var(--text-muted);
+  /* The chip itself says what it is; keep the label for screen readers only. */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
 }
 
 .status-pill {
-  padding: 8px 16px;
-  border-radius: 999px;
-  font-size: 14px;
-  font-weight: 600;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid var(--stroke);
+  grid-row: 1 / span 2;
+  display: contents;
   color: var(--text);
 }
 
+.status-pill::before {
+  content: '';
+  grid-row: 1 / span 2;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06);
+}
+
+.status-pill[data-state='ok']::before {
+  background: var(--good);
+  box-shadow: 0 0 0 3px rgba(123, 211, 137, 0.18);
+}
+
+.status-pill[data-state='warn']::before {
+  background: var(--warn);
+  box-shadow: 0 0 0 3px rgba(244, 176, 90, 0.18);
+}
+
+.status-pill[data-state='error']::before {
+  background: var(--bad);
+  box-shadow: 0 0 0 3px rgba(227, 107, 107, 0.18);
+}
+
+.device-chip .status-pill {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
 .status-pill[data-state='ok'] {
-  background: rgba(123, 211, 137, 0.2);
-  border-color: rgba(123, 211, 137, 0.5);
   color: var(--good);
 }
 
 .status-pill[data-state='warn'] {
-  background: rgba(244, 176, 90, 0.2);
-  border-color: rgba(244, 176, 90, 0.5);
   color: var(--warn);
 }
 
 .status-pill[data-state='error'] {
-  background: rgba(227, 107, 107, 0.2);
-  border-color: rgba(227, 107, 107, 0.5);
   color: var(--bad);
 }
 
 .status-note {
+  grid-column: 2;
   color: var(--text-muted);
-  font-size: 12px;
-  max-width: 240px;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .app-main {
@@ -292,10 +340,6 @@ body {
     grid-template-columns: 1fr;
   }
 
-  .status-block {
-    justify-items: start;
-    text-align: left;
-  }
 }
 
 @media (max-width: 720px) {
@@ -305,6 +349,10 @@ body {
 
   .app-header {
     grid-template-columns: 1fr;
+  }
+
+  .toolbar {
+    justify-content: flex-start;
   }
 
   .title-block h1 {
@@ -407,4 +455,28 @@ body {
   color: var(--text-muted);
   font-size: 13px;
   line-height: 1.45;
+}
+
+/* Toolbar buttons (created by the customizer and the settings panel, moved here at startup). */
+.toolbar .kc-toggle,
+.toolbar .settings-toggle {
+  position: static;
+  height: 44px;
+  border: 1px solid var(--stroke);
+  background: rgba(17, 24, 32, 0.72);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+.toolbar .settings-toggle {
+  width: 44px;
+}
+
+.toolbar .kc-toggle:hover,
+.toolbar .settings-toggle:hover {
+  background: rgba(39, 51, 59, 0.9);
+}
+
+.toolbar .kc-toggle.active {
+  background: var(--accent);
+  border-color: var(--accent);
 }

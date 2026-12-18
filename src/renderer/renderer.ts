@@ -106,6 +106,7 @@ const setStatus = (label: string, state: 'idle' | 'ok' | 'warn' | 'error', note:
 	statusPill.textContent = label;
 	statusPill.setAttribute('data-state', state);
 	statusNote.textContent = note;
+	statusNote.title = note;
 };
 
 const setConnected = (connected: boolean): void => {
@@ -475,6 +476,10 @@ const init = async (): Promise<void> => {
 	}
 	const settings = new SettingsPanel(settingsRoot, deviceSelector, soundContainer, mappingEditor, profilesContainer);
 	setupCustomizer(look, storedLookPresets, settings);
+	// One header toolbar: device status, Customize, Settings.
+	const toolbar = document.getElementById('toolbar');
+	const toolbarButtons = [settingsRoot.querySelector('.kc-toggle'), settingsRoot.querySelector('.settings-toggle')];
+	for (const button of toolbarButtons) if (toolbar && button) toolbar.appendChild(button);
 
 	setupOverlay.onComplete((map) => {
 		setPadMap(map, true);

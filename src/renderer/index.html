@@ -15,14 +15,16 @@
             Realistic kit sound and a live 3D view of your playing.
           </p>
         </div>
-        <div class="status-block">
-          <span class="status-label">Input</span>
-          <span id="device-status" class="status-pill" data-state="idle">
-            No device
-          </span>
-          <span id="device-name" class="status-note">
-            Select a MIDI device in Settings.
-          </span>
+        <div id="toolbar" class="toolbar">
+          <div class="device-chip status-block" aria-live="polite">
+            <span class="status-label">Input</span>
+            <span id="device-status" class="status-pill" data-state="idle">
+              No device
+            </span>
+            <span id="device-name" class="status-note">
+              Select a MIDI device in Settings.
+            </span>
+          </div>
         </div>
       </header>
 

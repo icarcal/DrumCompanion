@@ -44,10 +44,6 @@
   color: #1b1206;
 }
 
-/* Keep the header's device status clear of the Customize button and the gear. */
-.app-header .status-block {
-  margin-right: 176px;
-}
 
 /* --- Drawer --- */
 
