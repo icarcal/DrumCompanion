@@ -25,6 +25,8 @@ const createWindow = (): void => {
     height: 800,
     minWidth: 900,
     minHeight: 600,
+    // Packaged builds take the icon from the executable; dev runs need it set here.
+    ...(app.isPackaged ? {} : { icon: `${devRootFor(app.getAppPath())}/assets/icon.png` }),
     webPreferences: {
       preload: MAIN_WINDOW_PRELOAD_WEBPACK_ENTRY,
       contextIsolation: true,
