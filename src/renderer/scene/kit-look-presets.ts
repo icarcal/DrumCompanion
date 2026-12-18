@@ -25,7 +25,7 @@ export const BUILT_IN_PRESETS: readonly LookPreset[] = [
       ringColor: '#2a2b30', accentColor: '#c9ced8', headColor: '#0b0b0d', port: true,
     },
     stage: {
-      rugColor: '#151518', rugPattern: 'plain', floor: 'dark', background: '#030304',
+      rugColor: '#0e0e10', rugPattern: 'plain', floor: 'dark', background: '#030304',
       lightLeft: '#8fa2ff', lightRight: '#e8ecff', brightness: 1,
     },
   }),
@@ -56,7 +56,7 @@ export const BUILT_IN_PRESETS: readonly LookPreset[] = [
     cymbals: { tone: 'brilliant', tint: '#e0bb6a' },
     kickLogo: {
       show: true, title: 'Drum', subtitle: 'Companion', textColor: '#1c1d24',
-      ringColor: '#b9bccb', accentColor: '#7b8194', headColor: '#f2efe8', port: true,
+      ringColor: '#1c1d24', accentColor: '#9aa0b2', headColor: '#f2efe8', port: true,
     },
     stage: {
       rugColor: '#262a33', rugPattern: 'rings', floor: 'concrete', background: '#07080b',
@@ -93,8 +93,8 @@ export const BUILT_IN_PRESETS: readonly LookPreset[] = [
       ringColor: '#7a5532', accentColor: '#a8873f', headColor: '#e3d6b8', port: false,
     },
     stage: {
-      rugColor: '#40261a', rugPattern: 'rings', floor: 'wood', background: '#050302',
-      lightLeft: '#ffb36b', lightRight: '#ff7a3d', brightness: 0.9,
+      rugColor: '#2e1a12', rugPattern: 'rings', floor: 'wood', background: '#050302',
+      lightLeft: '#ffc48a', lightRight: '#d9895a', brightness: 0.9,
     },
     layout: {
       kick: { scale: 0.85 },

@@ -2,11 +2,17 @@ import * as THREE from 'three';
 import type { KitMaterials } from './materials';
 import { restingMotion, type MotionState } from './hit-motion';
 import type { VisualPiece } from './visual-piece';
+import type { LayoutPiece } from './kit-look';
 
 /**
  * Geometry builders for the stage, ported from the approved mockup.
  * Mirrored layout: hi-hat and snare on the screen's left, ride and floor tom on the right.
  * tom-high is the left rack tom, tom-mid the right one.
+ *
+ * Every piece and its stand live in a layout group (see `layouts`) so the look's layout can move,
+ * scale, spin or hide them together. A layout group sits at the piece's anchor (where it stands on
+ * the floor, or a rack tom's center) and holds an inner group offset by -anchor, so the meshes keep
+ * their approved world coordinates while scale and spin happen around the anchor.
  */
 
 export interface DrumRig {
@@ -35,6 +41,13 @@ export interface HihatRig {
 export type PieceRig = DrumRig | CymbalRig | HihatRig;
 export type PieceRigs = Partial<Record<VisualPiece, PieceRig>>;
 
+export interface LayoutRig {
+  /** Transformed by the look's layout: position = anchor + offset, scale, rotation.y. */
+  group: THREE.Group;
+  anchor: THREE.Vector3;
+}
+export type LayoutRigs = Partial<Record<LayoutPiece, LayoutRig>>;
+
 /** Hi-hat bottom cymbal height inside its pivot; the top sits `gap` above it. */
 export const HIHAT_BOTTOM_Y = -0.006;
 
@@ -43,8 +56,32 @@ const UP = V(0, 1, 0);
 
 export class KitBuilder {
   readonly pieces: PieceRigs = {};
+  readonly layouts: LayoutRigs = {};
+  /** Where new meshes go: the scene, or the inner group of the layout group being built. */
+  private root: THREE.Object3D;
 
-  constructor(private readonly root: THREE.Object3D, private readonly m: KitMaterials) {}
+  constructor(private readonly scene: THREE.Object3D, private readonly m: KitMaterials) {
+    this.root = scene;
+  }
+
+  /** Builds everything `build` adds into a new layout group for `id`, anchored at `anchor`. */
+  private inLayout(id: LayoutPiece, anchor: THREE.Vector3, build: () => void): void {
+    const outer = new THREE.Group();
+    outer.position.copy(anchor);
+    outer.userData.layout = id;
+    const inner = new THREE.Group();
+    inner.position.copy(anchor).negate();
+    outer.add(inner);
+    this.scene.add(outer);
+    const prev = this.root;
+    this.root = inner;
+    try {
+      build();
+    } finally {
+      this.root = prev;
+    }
+    this.layouts[id] = { group: outer, anchor: anchor.clone() };
+  }
 
   private mesh(geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D = this.root): THREE.Mesh {
     const o = new THREE.Mesh(geo, mat);
@@ -87,7 +124,8 @@ export class KitBuilder {
     const batter = o.batter ?? this.m.head;
     const reso = o.reso ?? this.m.reso;
     const g = new THREE.Group();
-    this.mesh(new THREE.CylinderGeometry(r, r, depth * 0.96, 96, 1, true), snare ? chrome : this.m.shell.clone(), g);
+    // every drum (the snare too) gets its own shell material: the look may give each its own finish
+    this.mesh(new THREE.CylinderGeometry(r, r, depth * 0.96, 96, 1, true), this.m.shell.clone(), g);
     this.mesh(new THREE.CylinderGeometry(r * 0.985, r * 0.985, depth * 0.96, 64, 1, true), this.m.shellInside, g);
     const headMat = batter.clone();
     headMat.emissive = new THREE.Color(0xffd9a0);
@@ -100,7 +138,7 @@ export class KitBuilder {
     bottom.rotation.x = Math.PI / 2;
     bottom.position.y = -depth / 2;
     for (const y of [depth / 2 + 0.008, -depth / 2 - 0.008]) {
-      const hoop = this.mesh(new THREE.TorusGeometry(r + 0.006, claws ? 0.022 : 0.012, 12, 96), claws ? this.m.shell : chrome, g);
+      const hoop = this.mesh(new THREE.TorusGeometry(r + 0.006, claws ? 0.022 : 0.012, 12, 96), this.m.hoop, g);
       hoop.rotation.x = Math.PI / 2;
       hoop.position.y = y;
       if (!claws) {
@@ -220,9 +258,11 @@ export class KitBuilder {
 
   floorAndRug(): void {
     const floor = this.mesh(new THREE.CircleGeometry(14, 96), this.m.floor);
+    floor.name = 'floor';
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     const rug = this.mesh(new THREE.CircleGeometry(2.7, 96), this.m.rug);
+    rug.name = 'rug';
     rug.rotation.x = -Math.PI / 2;
     rug.position.y = 0.006;
     rug.receiveShadow = true;
@@ -232,40 +272,57 @@ export class KitBuilder {
   /** The whole kit, mirrored: hi-hat + snare on the LEFT of the screen. */
   kit(hihatGap: number): void {
     const { m } = this;
-    this.drum('kick', { r: 0.56, depth: 0.46, pos: V(0, 0.6, 0), tilt: Math.PI / 2, batter: m.kickFront, reso: m.head, claws: true, lugsPer: 18 });
-    // kick spurs + pedal
-    for (const s of [-1, 1]) this.rod(V(s * 0.45, 0.45, 0.05), V(s * 0.72, 0.02, 0.25), 0.014);
-    const pedalPlate = this.mesh(new THREE.BoxGeometry(0.14, 0.02, 0.36), m.darkMetal);
-    pedalPlate.position.set(0, 0.05, -0.45);
-    pedalPlate.rotation.x = -0.2;
-    // rack toms (tom-high on the left, tom-mid on the right)
-    this.drum('tom-high', { r: 0.25, depth: 0.22, pos: V(-0.34, 1.42, 0.08), tilt: 0.45, yaw: 0.22 });
-    this.drum('tom-mid', { r: 0.28, depth: 0.24, pos: V(0.36, 1.44, 0.08), tilt: 0.45, yaw: -0.22 });
+    this.inLayout('kick', V(0, 0, 0), () => {
+      this.drum('kick', { r: 0.56, depth: 0.46, pos: V(0, 0.6, 0), tilt: Math.PI / 2, batter: m.kickFront, reso: m.head, claws: true, lugsPer: 18 });
+      // kick spurs + pedal
+      for (const s of [-1, 1]) this.rod(V(s * 0.45, 0.45, 0.05), V(s * 0.72, 0.02, 0.25), 0.014);
+      const pedalPlate = this.mesh(new THREE.BoxGeometry(0.14, 0.02, 0.36), m.darkMetal);
+      pedalPlate.position.set(0, 0.05, -0.45);
+      pedalPlate.rotation.x = -0.2;
+      // tom mount post on the kick; each tom carries its own arm
+      this.rod(V(0, 1.06, -0.05), V(0, 1.16, -0.05), 0.022, m.darkMetal);
+    });
     const mountTop = V(0, 1.16, -0.05);
-    this.rod(V(0, 1.06, -0.05), mountTop, 0.022, m.darkMetal);
-    this.rod(mountTop, V(-0.26, 1.28, 0.0), 0.016);
-    this.rod(mountTop, V(0.27, 1.29, 0.0), 0.016);
+    // rack toms (tom-high on the left, tom-mid on the right)
+    this.inLayout('tom-high', V(-0.34, 1.42, 0.08), () => {
+      this.drum('tom-high', { r: 0.25, depth: 0.22, pos: V(-0.34, 1.42, 0.08), tilt: 0.45, yaw: 0.22 });
+      this.rod(mountTop, V(-0.26, 1.28, 0.0), 0.016);
+    });
+    this.inLayout('tom-mid', V(0.36, 1.44, 0.08), () => {
+      this.drum('tom-mid', { r: 0.28, depth: 0.24, pos: V(0.36, 1.44, 0.08), tilt: 0.45, yaw: -0.22 });
+      this.rod(mountTop, V(0.27, 1.29, 0.0), 0.016);
+    });
     // floor tom on the right, with 3 legs
-    this.drum('tom-low', { r: 0.38, depth: 0.42, pos: V(1.15, 0.8, 0.12), tilt: 0.08 });
-    for (let i = 0; i < 3; i++) {
-      const a = (i * Math.PI * 2) / 3 + 0.6;
-      this.rod(V(1.15 + Math.cos(a) * 0.41, 0.78, 0.12 + Math.sin(a) * 0.41), V(1.15 + Math.cos(a) * 0.5, 0.02, 0.12 + Math.sin(a) * 0.5), 0.014);
-    }
+    this.inLayout('tom-low', V(1.15, 0, 0.12), () => {
+      this.drum('tom-low', { r: 0.38, depth: 0.42, pos: V(1.15, 0.8, 0.12), tilt: 0.08 });
+      for (let i = 0; i < 3; i++) {
+        const a = (i * Math.PI * 2) / 3 + 0.6;
+        this.rod(V(1.15 + Math.cos(a) * 0.41, 0.78, 0.12 + Math.sin(a) * 0.41), V(1.15 + Math.cos(a) * 0.5, 0.02, 0.12 + Math.sin(a) * 0.5), 0.014);
+      }
+    });
     // snare on the left, on a basket stand
-    this.drum('snare', { r: 0.3, depth: 0.14, pos: V(-0.95, 1.02, 0.55), tilt: 0.32, roll: -0.05, snare: true, lugsPer: 34 });
-    const snTop = this.tripod(-0.95, 0.55, 0.9, 0.36);
-    for (let i = 0; i < 3; i++) {
-      const a = (i * Math.PI * 2) / 3;
-      this.rod(snTop, V(-0.95 + Math.cos(a) * 0.22, 0.96, 0.55 + Math.sin(a) * 0.22), 0.01);
-    }
-    this.hihat(hihatGap);
-    this.cymbal('crash', { r: 0.45, pos: V(-0.95, 2.18, -0.25), base: V(-1.25, 0, -0.35), tilt: 0.55, roll: 0.25 });
-    this.cymbal('ride', { r: 0.55, pos: V(1.3, 1.88, -0.15), base: V(1.6, 0, -0.35), tilt: 0.45, roll: -0.28, opts: { bell: 0.22, bellH: 0.07, bow: 0.05, thick: 0.008 } });
+    this.inLayout('snare', V(-0.95, 0, 0.55), () => {
+      this.drum('snare', { r: 0.3, depth: 0.14, pos: V(-0.95, 1.02, 0.55), tilt: 0.32, roll: -0.05, snare: true, lugsPer: 34 });
+      const snTop = this.tripod(-0.95, 0.55, 0.9, 0.36);
+      for (let i = 0; i < 3; i++) {
+        const a = (i * Math.PI * 2) / 3;
+        this.rod(snTop, V(-0.95 + Math.cos(a) * 0.22, 0.96, 0.55 + Math.sin(a) * 0.22), 0.01);
+      }
+    });
+    this.inLayout('hihat', V(-1.6, 0, 0.42), () => this.hihat(hihatGap));
+    this.inLayout('crash', V(-1.25, 0, -0.35), () =>
+      this.cymbal('crash', { r: 0.45, pos: V(-0.95, 2.18, -0.25), base: V(-1.25, 0, -0.35), tilt: 0.55, roll: 0.25 }),
+    );
+    this.inLayout('ride', V(1.6, 0, -0.35), () =>
+      this.cymbal('ride', { r: 0.55, pos: V(1.3, 1.88, -0.15), base: V(1.6, 0, -0.35), tilt: 0.45, roll: -0.28, opts: { bell: 0.22, bellH: 0.07, bow: 0.05, thick: 0.008 } }),
+    );
     // throne behind the kit
-    const seat = this.mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.1, 40), m.throne);
-    seat.position.set(0.05, 0.72, -1.05);
-    seat.castShadow = true;
-    this.tripod(0.05, -1.05, 0.67, 0.36);
+    this.inLayout('throne', V(0.05, 0, -1.05), () => {
+      const seat = this.mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.1, 40), m.throne);
+      seat.position.set(0.05, 0.72, -1.05);
+      seat.castShadow = true;
+      this.tripod(0.05, -1.05, 0.67, 0.36);
+    });
   }
 }
 
