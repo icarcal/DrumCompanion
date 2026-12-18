@@ -72,6 +72,8 @@ export class DeviceSelector {
   }
 
   updateDevices(devices: MIDIDeviceInfo[]): void {
+    const current = this.select.value;
+
     // Remove all options except the default
     while (this.select.options.length > 1) {
       this.select.remove(1);
@@ -84,8 +86,14 @@ export class DeviceSelector {
       this.select.appendChild(option);
     }
 
-    // Try to restore the last selected device
-    this.trySelectLastDevice();
+    // Pick automatically: keep the current device, else the last used one,
+    // else the first connected device.
+    const connected = devices.filter((d) => d.state !== 'disconnected');
+    const pick =
+      connected.find((d) => d.id === current) ??
+      connected.find((d) => d.id === this.lastDeviceId) ??
+      connected[0];
+    this.select.value = pick ? pick.id : '';
   }
 
   onDeviceSelect(callback: (deviceId: string) => void): void {

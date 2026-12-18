@@ -155,6 +155,56 @@ describe('DeviceSelector', () => {
     document.body.removeChild(container2);
   });
 
+  it('auto-selects the first connected device when nothing was used before', () => {
+    selector.updateDevices([
+      { id: 'dev-off', name: 'Old Pad', manufacturer: 'X', state: 'disconnected' },
+      { id: 'dtx', name: 'DTX Drums', manufacturer: 'Yamaha', state: 'connected' },
+    ]);
+
+    expect(selector.getSelectedDeviceId()).toBe('dtx');
+  });
+
+  it('prefers the last used device over the first one', async () => {
+    (window as any).electronAPI.loadSettings.mockResolvedValue('dev-2');
+    const container2 = document.createElement('div');
+    document.body.appendChild(container2);
+    const selector2 = new DeviceSelector(container2);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    selector2.updateDevices([
+      { id: 'dev-1', name: 'Roland TD-17', manufacturer: 'Roland', state: 'connected' },
+      { id: 'dev-2', name: 'DTX Drums', manufacturer: 'Yamaha', state: 'connected' },
+    ]);
+
+    expect(selector2.getSelectedDeviceId()).toBe('dev-2');
+    selector2.destroy();
+    document.body.removeChild(container2);
+  });
+
+  it('keeps the current device when the list refreshes', () => {
+    const devices: MIDIDeviceInfo[] = [
+      { id: 'dev-1', name: 'Roland TD-17', manufacturer: 'Roland', state: 'connected' },
+      { id: 'dev-2', name: 'DTX Drums', manufacturer: 'Yamaha', state: 'connected' },
+    ];
+    selector.updateDevices(devices);
+    selector.setSelectedDeviceId('dev-2');
+
+    selector.updateDevices(devices);
+
+    expect(selector.getSelectedDeviceId()).toBe('dev-2');
+  });
+
+  it('selects a newly plugged device after the previous one disappears', () => {
+    selector.updateDevices([]);
+    expect(selector.getSelectedDeviceId()).toBeNull();
+
+    selector.updateDevices([
+      { id: 'dtx', name: 'DTX Drums', manufacturer: 'Yamaha', state: 'connected' },
+    ]);
+
+    expect(selector.getSelectedDeviceId()).toBe('dtx');
+  });
+
   it('destroy removes the select element from container', () => {
     selector.destroy();
     const selectEl = container.querySelector('select');
