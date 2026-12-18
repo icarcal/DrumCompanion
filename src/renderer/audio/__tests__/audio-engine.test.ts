@@ -196,6 +196,35 @@ describe('WebAudioEngine', () => {
     await expect(engine.loadKit('a')).rejects.toThrow('hat/open.wav');
   });
 
+  it('a slower earlier load does not overwrite a later one', async () => {
+    const ctx = new FakeCtx();
+    const f = makeFetch();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const fn = (async (url: string) => {
+      if (url.startsWith('kit://a/')) await gate;
+      return f.fn(url);
+    }) as unknown as typeof fetch;
+    const engine = new WebAudioEngine(ctx as unknown as AudioContext, fn);
+    const slowA = engine.loadKit('a');
+    const resultA = slowA.then(() => 'ok', (e: Error) => e.message);
+    await engine.loadKit('b');
+    release();
+    expect(await resultA).toContain('superseded');
+    expect(engine.currentKitId()).toBe('b');
+  });
+
+  it('stops fetching after a sample fails', async () => {
+    const ctx = new FakeCtx();
+    const f = makeFetch();
+    const fn = ((url: string) =>
+      url.endsWith('snare/1.wav') ? Promise.reject(new Error('x')) : f.fn(url)) as unknown as typeof fetch;
+    const engine = new WebAudioEngine(ctx as unknown as AudioContext, fn);
+    const seen: number[] = [];
+    await expect(engine.loadKit('a', (p) => seen.push(p.loaded))).rejects.toThrow('snare/1.wav');
+    expect(seen.length).toBeLessThan(4);
+  });
+
   it('play before any kit is a no-op', () => {
     const ctx = new FakeCtx();
     const engine = new WebAudioEngine(ctx as unknown as AudioContext, makeFetch().fn);

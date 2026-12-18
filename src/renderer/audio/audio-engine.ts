@@ -52,6 +52,7 @@ export class WebAudioEngine implements AudioEngine {
   private buffers = new Map<string, AudioBuffer>();
   private rr: RoundRobin = createRoundRobin();
   private voices = new Map<SoundKey, Voice[]>();
+  private loadSeq = 0;
 
   constructor(ctx?: AudioContext, private fetchFn: typeof fetch = (...a) => fetch(...a)) {
     this.ctx = ctx ?? null;
@@ -86,6 +87,7 @@ export class WebAudioEngine implements AudioEngine {
 
   async loadKit(kitId: string, onProgress?: (p: LoadProgress) => void): Promise<void> {
     const ctx = this.ensureCtx();
+    const token = ++this.loadSeq;
     const base = `kit://${kitId}`;
     const mappingRes = await this.fetchFn(`${base}/drumcompanion.json`);
     if (!mappingRes.ok) throw new Error(`Failed to load kit mapping: ${kitId}`);
@@ -100,24 +102,29 @@ export class WebAudioEngine implements AudioEngine {
     const total = kit.samplePaths.length;
     let loaded = 0;
     let next = 0;
+    let aborted = false;
 
     const loadOne = async (path: string): Promise<void> => {
       const url = `${base}/${dir}${seg(path.replace(/\\/g, '/'))}`;
       try {
         const res = await this.fetchFn(url);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        buffers.set(path, await ctx.decodeAudioData(await res.arrayBuffer()));
+        const decoded = await ctx.decodeAudioData(await res.arrayBuffer());
+        if (aborted) return;
+        buffers.set(path, decoded);
       } catch (e) {
+        aborted = true;
         throw new Error(`Failed to load sample ${path}: ${e instanceof Error ? e.message : String(e)}`);
       }
       loaded++;
       onProgress?.({ loaded, total });
     };
     const worker = async (): Promise<void> => {
-      while (next < total) await loadOne(kit.samplePaths[next++]);
+      while (!aborted && next < total) await loadOne(kit.samplePaths[next++]);
     };
     await Promise.all(Array.from({ length: Math.min(DECODE_CONCURRENCY, total) }, worker));
 
+    if (token !== this.loadSeq) throw new Error('Kit load superseded');
     this.kit = kit;
     this.buffers = buffers;
     this.rr = createRoundRobin();
@@ -135,7 +142,7 @@ export class WebAudioEngine implements AudioEngine {
     if (!picked || !buffer) return;
     const sound = kit.sounds.get(key)!;
 
-    if (ctx.state === 'suspended') void ctx.resume();
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
 
     if (sound.chokeGroup !== null) {
       for (const list of this.voices.values()) {
