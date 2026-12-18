@@ -3,6 +3,7 @@
  * (native exclusive), and the fallback rules when a native mode fails.
  */
 import type { OutputDevice } from './audio-engine';
+import { normalizeDeviceLabel, sameDevice } from '../../shared/device-label';
 import { NativeEngineError, NativeFailure, NativeMode } from './native-audio-engine';
 
 export type AudioEngineMode = 'standard' | 'low' | 'ultra';
@@ -45,6 +46,8 @@ export function failureReason(
   switch (failure) {
     case 'missing':
       return `Native engine not built (npm run build:engine). Using ${using}.`;
+    case 'unsupported':
+      return `Low latency modes are Windows-only. Using ${using}.`;
     case 'crashed':
       return `The native engine stopped unexpectedly. Using ${using}; pick the mode again to retry.`;
     case 'timeout':
@@ -85,13 +88,12 @@ export async function activateMode(
   }
 }
 
-/** Finds the same output device in another engine's list by its name (ids differ per engine). */
+/** Finds the same output device in another engine's list by its name (ids differ per engine): exact first, then normalized. */
 export function matchDeviceByLabel(devices: OutputDevice[], label: string | null): string | null {
   if (!label) return null;
   const exact = devices.find((d) => d.label === label);
   if (exact) return exact.id;
-  const lower = label.toLowerCase();
-  return devices.find((d) => d.label.toLowerCase() === lower)?.id ?? null;
+  return devices.find((d) => sameDevice(d.label, label))?.id ?? null;
 }
 
 /**
@@ -101,6 +103,6 @@ export function matchDeviceByLabel(devices: OutputDevice[], label: string | null
 export function translateDeviceId(id: string | null, target: 'web' | 'native', webDevices: OutputDevice[]): string | null {
   if (!id) return null;
   const web = webDevices.find((d) => d.id === id);
-  if (target === 'native') return web ? web.label : id;
+  if (target === 'native') return web ? normalizeDeviceLabel(web.label) : id;
   return web ? id : matchDeviceByLabel(webDevices, id) ?? id;
 }

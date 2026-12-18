@@ -15,9 +15,9 @@ export type NativeBridgeEvent = NativeEvent;
 
 /**
  * missing: not built; open-failed: the device refused (or the engine said error); crashed: the
- * sidecar died; timeout: it did not answer in time; stopped: the device was lost.
+ * sidecar died; timeout: it did not answer in time; stopped: the device was lost; unsupported: not Windows.
  */
-export type NativeFailure = 'missing' | 'open-failed' | 'crashed' | 'timeout' | 'stopped';
+export type NativeFailure = 'missing' | 'unsupported' | 'open-failed' | 'crashed' | 'timeout' | 'stopped';
 
 export class NativeEngineError extends Error {
   /** device: the device name that was tried, when known (null = system default). */
@@ -45,6 +45,8 @@ type IpcResult<T> = { ok: true; value: T } | { ok: false; code: string; error: s
 
 /** What preload exposes as window.nativeAudio. */
 export interface NativeIpcApi {
+  /** process.platform of the app; the native engine is Windows-only. */
+  platform?: string;
   available(): Promise<boolean>;
   devices(): Promise<IpcResult<NativeDevice[]>>;
   open(mode: NativeMode, deviceName: string | null): Promise<IpcResult<NativeOpened>>;
@@ -125,7 +127,16 @@ export class NativeAudioEngine implements AudioEngine {
   /** Bumped by every start and release: a start that finishes after a newer one is ignored. */
   private gen = 0;
 
-  constructor(private readonly bridge: NativeBridge, private readonly fetchFn: typeof fetch = (...a) => fetch(...a)) {}
+  constructor(
+    private readonly bridge: NativeBridge,
+    private readonly fetchFn: typeof fetch = (...a) => fetch(...a),
+    private readonly platform = 'win32',
+  ) {}
+
+  /** The native engine is WASAPI: Windows only. */
+  supported(): boolean {
+    return this.platform === 'win32';
+  }
 
   /** Opens the device (closing any open one first). Throws NativeEngineError on failure. */
   async start(mode: NativeMode, deviceName: string | null): Promise<NativeOpened> {
@@ -262,6 +273,8 @@ export class NativeAudioEngine implements AudioEngine {
   }
 
   async listOutputDevices(): Promise<OutputDevice[]> {
+    // Not in use (before start, after release or a crash): asking would spawn an idle engine.
+    if (!this.active) return [];
     const devices = await this.bridge.devices();
     return devices.map((d) => ({ id: d.name, label: d.name }));
   }

@@ -9,8 +9,10 @@ import { NativeEngineError, NativeFailure, NativeMode } from './native-audio-eng
 import { AudioEngineMode, NATIVE_MODE_FOR, activateMode, failureReason, fallbackFor, translateDeviceId } from './engine-switch';
 
 export interface ControllerUi {
-  setEngineBusy(busy: boolean): void;
-  setActiveEngine(mode: AudioEngineMode, reason: string | null): void;
+  /** lockPickers: also lock the kit and output pickers (only when a native engine is involved). */
+  setEngineBusy(busy: boolean, lockPickers: boolean): void;
+  /** device: the device Ultra low has taken over (null otherwise). */
+  setActiveEngine(mode: AudioEngineMode, reason: string | null, device: string | null): void;
   setOutputDeviceId(id: string | null): void | Promise<void>;
   setError(message: string | null): void;
   setCredits(text: string | null): void;
@@ -23,6 +25,7 @@ export interface WebEngineLike extends AudioEngine {
 
 export interface NativeEngineLike extends AudioEngine {
   start(mode: NativeMode, deviceName: string | null): Promise<unknown>;
+  openedDevice(): string | null;
   onFailure(cb: (failure: NativeFailure) => void): void;
   onDeviceChange(cb: () => void): void;
 }
@@ -30,7 +33,8 @@ export interface NativeEngineLike extends AudioEngine {
 export interface ControllerDeps {
   web: WebEngineLike;
   native: NativeEngineLike | null;
-  nativeAvailable(): boolean;
+  /** ready: the exe is there; missing: not built; unsupported: not Windows. */
+  nativeStatus(): 'ready' | 'missing' | 'unsupported';
   ui(): ControllerUi | null;
   values(): SoundSettingsValues;
   /** Updates the sound settings and persists them. */
@@ -72,21 +76,25 @@ export class EngineController {
     return this.busy;
   }
 
-  private setBusy(busy: boolean): void {
+  private setBusy(busy: boolean, lockPickers = false): void {
     this.busy = busy;
-    this.deps.ui()?.setEngineBusy(busy);
+    this.deps.ui()?.setEngineBusy(busy, busy && lockPickers);
   }
 
   /**
    * Starts `requested` (falling back on failure), releases the other engine, carries the output
    * device over by name, re-applies volumes and reloads the kit. A newer switch makes an older
    * one stop at its next await without touching any state.
+   *
+   * The busy lock covers only the engine change, not the kit load: the load runs like any kit
+   * change (superseded by a newer load or switch). The kit and output pickers are locked only
+   * when a native engine is involved; Standard → Standard (startup) keeps them usable.
    */
   async switchEngine(requested: AudioEngineMode, priorReason: string | null = null): Promise<void> {
     const token = ++this.switchToken;
     const stale = (): boolean => token !== this.switchToken;
     const { web, native } = this.deps;
-    this.setBusy(true);
+    this.setBusy(true, !(requested === 'standard' && this.mode === 'standard'));
     this.uncommitted = true;
     this.deps.resetLatency();
     try {
@@ -100,7 +108,9 @@ export class EngineController {
       const { mode, reason } = await activateMode(requested, async (m) => {
         if (stale()) throw new Error('Engine start superseded');
         if (m === 'standard') return;
-        if (!native || !this.deps.nativeAvailable()) throw new NativeEngineError('missing', 'Native engine not built');
+        const status = native ? this.deps.nativeStatus() : 'missing';
+        if (status === 'unsupported') throw new NativeEngineError('unsupported', 'Windows only');
+        if (!native || status !== 'ready') throw new NativeEngineError('missing', 'Native engine not built');
         await native.start(NATIVE_MODE_FOR[m], deviceName);
       });
       if (stale()) return;
@@ -116,7 +126,7 @@ export class EngineController {
       this.activation++;
       this.uncommitted = false;
       const ui = this.deps.ui();
-      ui?.setActiveEngine(mode, reason ?? priorReason);
+      ui?.setActiveEngine(mode, reason ?? priorReason, mode === 'ultra' ? native?.openedDevice() ?? null : null);
 
       const values = this.deps.values();
       const deviceId = mode === 'standard' ? translateDeviceId(values.outputDeviceId, 'web', webDevices) : deviceName;
@@ -128,7 +138,9 @@ export class EngineController {
       }
       this.deps.applyVolumes(this.current);
       this.deps.resetLatency();
+      this.setBusy(false);
 
+      // Outside the lock: a kit change or another switch may supersede it.
       const kitId = this.deps.values().kitId;
       if (kitId && this.current.currentKitId() !== kitId) await this.loadKit(kitId);
       else ui?.setCredits(this.current.currentCredits());
@@ -137,7 +149,7 @@ export class EngineController {
     } finally {
       if (!stale()) {
         this.uncommitted = false;
-        this.setBusy(false);
+        if (this.busy) this.setBusy(false);
       }
     }
   }

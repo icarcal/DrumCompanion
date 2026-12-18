@@ -43,7 +43,7 @@ function baseEngine(name: string) {
   };
 }
 
-function setup(opts: { values?: Partial<SoundSettingsValues>; native?: boolean; available?: boolean } = {}) {
+function setup(opts: { values?: Partial<SoundSettingsValues>; native?: boolean; available?: boolean; supported?: boolean } = {}) {
   const web = { ...baseEngine('web'), acquire: jest.fn() };
   web.listOutputDevices.mockResolvedValue(WEB_DEVICES);
   let failureCb: ((f: NativeFailure) => void) | null = null;
@@ -51,6 +51,7 @@ function setup(opts: { values?: Partial<SoundSettingsValues>; native?: boolean; 
   const native = {
     ...baseEngine('native'),
     start: jest.fn(async (_mode: 'shared' | 'exclusive', _device: string | null) => ({})),
+    openedDevice: jest.fn((): string | null => 'Speakers (HECATE G1500 BAR)'),
     onFailure: jest.fn((cb: (f: NativeFailure) => void) => {
       failureCb = cb;
     }),
@@ -73,7 +74,7 @@ function setup(opts: { values?: Partial<SoundSettingsValues>; native?: boolean; 
   const controller = new EngineController({
     web: web as unknown as WebEngineLike,
     native: opts.native === false ? null : (native as unknown as NativeEngineLike),
-    nativeAvailable: () => opts.available ?? true,
+    nativeStatus: () => (opts.supported === false ? 'unsupported' : opts.available === false ? 'missing' : 'ready'),
     ui: () => ui,
     values: () => values,
     updateValues: (patch) => {
@@ -113,8 +114,12 @@ describe('EngineController', () => {
     expect(t.web.loadKit).toHaveBeenCalledWith('kit-a', expect.any(Function));
     expect(t.ui.setLoading).toHaveBeenLastCalledWith(null);
     expect(t.ui.setCredits).toHaveBeenLastCalledWith('credits kit-a');
-    expect(t.ui.setActiveEngine).toHaveBeenLastCalledWith('standard', null);
-    expect(t.ui.setEngineBusy.mock.calls).toEqual([[true], [false]]);
+    expect(t.ui.setActiveEngine).toHaveBeenLastCalledWith('standard', null, null);
+    // Standard at startup never locks the kit or output pickers (same as before native audio).
+    expect(t.ui.setEngineBusy.mock.calls).toEqual([
+      [true, false],
+      [false, false],
+    ]);
     expect(t.controller.audio).toBe(t.web);
   });
 
@@ -169,6 +174,7 @@ describe('EngineController', () => {
     expect(t.ui.setActiveEngine).toHaveBeenLastCalledWith(
       'low',
       'Ultra low could not open Speakers (USB Advanced Audio Device): device busy. Using Low latency.',
+      null,
     );
   });
 
@@ -178,7 +184,7 @@ describe('EngineController', () => {
     expect(t.native.start).not.toHaveBeenCalled();
     expect(t.controller.activeMode).toBe('standard');
     expect(t.web.acquire).toHaveBeenCalled();
-    expect(t.ui.setActiveEngine).toHaveBeenLastCalledWith('standard', 'Native engine not built (npm run build:engine). Using Standard.');
+    expect(t.ui.setActiveEngine).toHaveBeenLastCalledWith('standard', 'Native engine not built (npm run build:engine). Using Standard.', null);
   });
 
   it('a stale switch never commits after a newer one finished', async () => {
@@ -194,7 +200,7 @@ describe('EngineController', () => {
     expect(t.controller.audio).toBe(t.web);
     expect(t.ui.setActiveEngine.mock.calls.map((c) => c[0])).toEqual(['standard']);
     expect(t.native.loadKit).not.toHaveBeenCalled();
-    expect(t.ui.setEngineBusy).toHaveBeenLastCalledWith(false);
+    expect(t.ui.setEngineBusy).toHaveBeenLastCalledWith(false, false);
   });
 
   it('a kit change while Web Audio is released and native not yet open waits for the new engine', async () => {
@@ -235,6 +241,7 @@ describe('EngineController', () => {
     expect(t.ui.setActiveEngine).toHaveBeenLastCalledWith(
       'standard',
       'The native engine stopped unexpectedly. Using Standard; pick the mode again to retry.',
+      null,
     );
     expect(t.web.loadKit).toHaveBeenCalledWith('kit-a', expect.any(Function));
   });
@@ -259,6 +266,7 @@ describe('EngineController', () => {
     expect(t.ui.setActiveEngine).toHaveBeenLastCalledWith(
       'standard',
       'The native engine did not answer in time (Failed to load sample a.wav: no answer). Using Standard.',
+      null,
     );
   });
 
@@ -280,7 +288,7 @@ describe('EngineController', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(t.controller.activeMode).toBe('low');
     expect(t.native.start).toHaveBeenLastCalledWith('shared', 'Headphones');
-    expect(t.ui.setActiveEngine).toHaveBeenLastCalledWith('low', 'Ultra low could not open Headphones: busy. Using Low latency.');
+    expect(t.ui.setActiveEngine).toHaveBeenLastCalledWith('low', 'Ultra low could not open Headphones: busy. Using Low latency.', null);
   });
 
   it('a recoverable device error is shown and resets the latency readout', async () => {
@@ -298,5 +306,59 @@ describe('EngineController', () => {
     t.resetLatency.mockClear();
     t.deviceChange();
     expect(t.resetLatency).toHaveBeenCalled();
+  });
+
+  it('releases the busy lock at commit, not after the whole kit load', async () => {
+    const t = setup();
+    const load = deferred<void>();
+    t.native.loadKit.mockReturnValueOnce(load.promise);
+    const switching = t.controller.switchEngine('low');
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(t.native.loadKit).toHaveBeenCalled();
+    expect(t.ui.setEngineBusy).toHaveBeenLastCalledWith(false, false);
+    expect(t.controller.isBusy()).toBe(false);
+    expect(t.ui.setEngineBusy.mock.calls[0]).toEqual([true, true]); // a native switch locks the pickers
+    load.resolve();
+    await switching;
+  });
+
+  it('a kit change during the kit load of a switch loads the new kit into the new engine', async () => {
+    const t = setup();
+    const load = deferred<void>();
+    t.native.loadKit.mockReturnValueOnce(load.promise);
+    const switching = t.controller.switchEngine('low');
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    t.setValues({ kitId: 'kit-b' });
+    await t.controller.changeKit('kit-b');
+    expect(t.native.loadKit).toHaveBeenLastCalledWith('kit-b', expect.any(Function));
+    expect(t.web.loadKit).not.toHaveBeenCalled();
+    load.resolve();
+    await switching;
+  });
+
+  it('switching away during a long native kit load is possible and quiet', async () => {
+    const t = setup();
+    t.native.loadKit.mockImplementationOnce(() => new Promise(() => {})); // never finishes
+    void t.controller.switchEngine('low');
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    await t.controller.switchEngine('standard');
+    expect(t.controller.activeMode).toBe('standard');
+    expect(t.native.release).toHaveBeenCalled();
+    expect(t.web.loadKit).toHaveBeenCalledWith('kit-a', expect.any(Function));
+  });
+
+  it('names the device Ultra low has taken over', async () => {
+    const t = setup();
+    await t.controller.switchEngine('ultra');
+    expect(t.ui.setActiveEngine).toHaveBeenLastCalledWith('ultra', null, 'Speakers (HECATE G1500 BAR)');
+    await t.controller.switchEngine('low');
+    expect(t.ui.setActiveEngine).toHaveBeenLastCalledWith('low', null, null);
+  });
+
+  it('off Windows the native modes say they are Windows-only', async () => {
+    const t = setup({ supported: false });
+    await t.controller.switchEngine('low');
+    expect(t.native.start).not.toHaveBeenCalled();
+    expect(t.ui.setActiveEngine).toHaveBeenLastCalledWith('standard', 'Low latency modes are Windows-only. Using Standard.', null);
   });
 });

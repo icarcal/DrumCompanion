@@ -74,8 +74,10 @@ const midiManager = new MIDIManager();
 // Ultra low are the native sidecar in WASAPI shared / exclusive mode. The controller owns the
 // active engine (engines.audio); see engine-controller.ts.
 const webAudio = new WebAudioEngine();
-const nativeAudio = window.nativeAudio ? new NativeAudioEngine(createIpcBridge(window.nativeAudio)) : null;
-let nativeAvailable = false;
+const nativeAudio = window.nativeAudio
+	? new NativeAudioEngine(createIpcBridge(window.nativeAudio), undefined, window.nativeAudio.platform ?? 'win32')
+	: null;
+let nativeStatus: 'ready' | 'missing' | 'unsupported' = 'missing';
 
 // Live pad-to-sound latency readout in the header toolbar (next to the device status).
 const latencyMeter = new LatencyMeter();
@@ -213,7 +215,7 @@ const resetLatency = (): void => {
 const engines = new EngineController({
 	web: webAudio,
 	native: nativeAudio,
-	nativeAvailable: () => nativeAvailable,
+	nativeStatus: () => nativeStatus,
 	ui: () => soundSettings,
 	values: () => soundValues,
 	updateValues: (patch) => {
@@ -236,10 +238,11 @@ const setupSound = async (): Promise<void> => {
 	const initialKit = kits.find((k) => k.id === soundValues.kitId) ?? kits[0];
 	if (initialKit) soundValues.kitId = initialKit.id;
 
-	nativeAvailable = nativeAudio ? await nativeAudio.available() : false;
+	if (nativeAudio && !nativeAudio.supported()) nativeStatus = 'unsupported';
+	else nativeStatus = nativeAudio && (await nativeAudio.available()) ? 'ready' : 'missing';
 	soundSettings = new SoundSettings(soundContainer, kits, soundValues, () => engines.audio.listOutputDevices());
 	soundSettings.render();
-	soundSettings.setNativeAvailable(nativeAvailable);
+	soundSettings.setNativeAvailable(nativeStatus === 'ready', nativeStatus === 'unsupported' ? 'unsupported' : 'missing');
 	soundSettings.setError(listError);
 	soundSettings.onRunSetup(() => openSetup());
 	soundSettings.onEngineSelect((mode) => void engines.switchEngine(mode));

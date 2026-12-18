@@ -205,6 +205,22 @@ describe('NativeAudioEngine', () => {
     expect(engine.currentKitId()).toBeNull();
   });
 
+  it('lists no devices while not in use, so a device refresh never spawns an engine', async () => {
+    const { bridge } = makeBridge();
+    const engine = new NativeAudioEngine(bridge as unknown as NativeBridge, makeFetch());
+    await expect(engine.listOutputDevices()).resolves.toEqual([]);
+    await engine.start('shared', null);
+    await engine.release();
+    await expect(engine.listOutputDevices()).resolves.toEqual([]);
+    expect(bridge.devices).not.toHaveBeenCalled();
+  });
+
+  it('reports whether native audio is supported on this platform', () => {
+    const { bridge } = makeBridge();
+    expect(new NativeAudioEngine(bridge as unknown as NativeBridge, makeFetch(), 'win32').supported()).toBe(true);
+    expect(new NativeAudioEngine(bridge as unknown as NativeBridge, makeFetch(), 'darwin').supported()).toBe(false);
+  });
+
   it('lists the native devices by name and reopens the same mode on a device change', async () => {
     const { engine, bridge } = await setup();
     await expect(engine.listOutputDevices()).resolves.toEqual([

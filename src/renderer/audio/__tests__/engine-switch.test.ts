@@ -29,6 +29,9 @@ describe('fallbackFor', () => {
     expect(fallbackFor('ultra', 'timeout')).toBe('low');
     expect(fallbackFor('low', 'timeout')).toBe('standard');
   });
+  it('an unsupported platform goes to Standard', () => {
+    expect(fallbackFor('ultra', 'unsupported')).toBe('standard');
+  });
   it('Low latency falls back to Standard', () => {
     expect(fallbackFor('low', 'open-failed')).toBe('standard');
     expect(fallbackFor('low', 'stopped')).toBe('standard');
@@ -134,5 +137,32 @@ describe('translateDeviceId', () => {
     expect(translateDeviceId('Speakers (Other)', 'native', web)).toBe('Speakers (Other)');
     expect(translateDeviceId('gone-id', 'web', web)).toBe('gone-id');
     expect(translateDeviceId(null, 'native', web)).toBeNull();
+  });
+});
+
+describe('device matching with real Chromium labels', () => {
+  const chromium = [
+    { id: 'c-hecate', label: 'Speakers (HECATE G1500 BAR) (35bb:b001)' },
+    { id: 'c-usb', label: 'Speakers (USB Advanced Audio Device) (0d8c:016c)' },
+    { id: 'c-hdmi', label: '27G2G4 (NVIDIA High Definition Audio)' },
+  ];
+  it('Standard → native sends the bare name the native engine uses', () => {
+    expect(translateDeviceId('c-hecate', 'native', chromium)).toBe('Speakers (HECATE G1500 BAR)');
+    expect(translateDeviceId('c-usb', 'native', chromium)).toBe('Speakers (USB Advanced Audio Device)');
+    expect(translateDeviceId('c-hdmi', 'native', chromium)).toBe('27G2G4 (NVIDIA High Definition Audio)');
+  });
+  it('native → Standard finds the suffixed Chromium device', () => {
+    expect(translateDeviceId('Speakers (HECATE G1500 BAR)', 'web', chromium)).toBe('c-hecate');
+    expect(translateDeviceId('Speakers (USB Advanced Audio Device)', 'web', chromium)).toBe('c-usb');
+    expect(translateDeviceId('27G2G4 (NVIDIA High Definition Audio)', 'web', chromium)).toBe('c-hdmi');
+  });
+  it('matches prefixed labels too, and prefers an exact match', () => {
+    const withPrefix = [{ id: 'c-def', label: 'Default - Speakers (HECATE G1500 BAR) (35bb:b001)' }];
+    expect(matchDeviceByLabel(withPrefix, 'Speakers (HECATE G1500 BAR)')).toBe('c-def');
+    const both = [
+      { id: 'norm', label: 'Speakers (A) (1234:abcd)' },
+      { id: 'exact', label: 'Speakers (A)' },
+    ];
+    expect(matchDeviceByLabel(both, 'Speakers (A)')).toBe('exact');
   });
 });

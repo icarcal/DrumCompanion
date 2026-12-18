@@ -342,6 +342,31 @@ describe('SoundSettings audio engine control', () => {
     expect(container.querySelector<HTMLSelectElement>('select.output-select')!.disabled).toBe(false);
   });
 
+  it('a busy lock without lockPickers leaves the kit and output pickers usable', () => {
+    const { container, buttons, settings } = setupEngine();
+    settings.setEngineBusy(true, false);
+    expect(buttons().every(isDisabled)).toBe(true);
+    expect(container.querySelector<HTMLSelectElement>('select.kit-select')!.disabled).toBe(false);
+    expect(container.querySelector<HTMLSelectElement>('select.output-select')!.disabled).toBe(false);
+  });
+
+  it('names the device Ultra low has to itself', () => {
+    const { note, settings } = setupEngine({ audioEngine: 'ultra' });
+    settings.setActiveEngine('ultra', null, 'Speakers (HECATE G1500 BAR)');
+    expect(note().textContent).toBe(
+      'Ultra low has Speakers (HECATE G1500 BAR) to itself: other sound on it (YouTube, Spotify) is muted while this is on.',
+    );
+    settings.setActiveEngine('low', null);
+    expect(note().textContent).toBe('Other apps keep playing.');
+  });
+
+  it('off Windows says the native modes are Windows-only', () => {
+    const { container, button, settings } = setupEngine();
+    settings.setNativeAvailable(false, 'unsupported');
+    expect(isDisabled(button('low'))).toBe(true);
+    expect(container.querySelector<HTMLElement>('.engine-missing')!.textContent).toBe('Low latency modes are Windows-only');
+  });
+
   it('is a radio group with a roving tab stop and arrow keys', () => {
     const { button, onSelect, settings } = setupEngine({ audioEngine: 'low' });
     expect(button('low').tabIndex).toBe(0);

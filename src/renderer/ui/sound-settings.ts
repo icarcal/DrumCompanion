@@ -84,6 +84,10 @@ export class SoundSettings {
   private activeEngine: AudioEngineMode;
   private nativeAvailable = true;
   private engineBusy = false;
+  private lockPickers = false;
+  private nativeMissingReason: 'missing' | 'unsupported' = 'missing';
+  /** The device Ultra low has to itself, for the note. */
+  private ultraDevice: string | null = null;
 
   constructor(
     private readonly container: HTMLElement,
@@ -238,6 +242,7 @@ export class SoundSettings {
     if (this.isEngineDisabled(mode)) return;
     this.values.audioEngine = mode;
     this.activeEngine = mode;
+    this.ultraDevice = null; // named once the switch has opened it
     this.updateEngineControl();
     this.emit();
     this.engineSelectCb?.(mode);
@@ -269,30 +274,40 @@ export class SoundSettings {
       button.setAttribute('aria-disabled', String(this.isEngineDisabled(mode)));
       button.tabIndex = on ? 0 : -1;
     }
-    this.engineNoteEl.textContent = ENGINE_NOTES[this.activeEngine];
+    this.engineNoteEl.textContent =
+      this.activeEngine === 'ultra' && this.ultraDevice
+        ? `Ultra low has ${this.ultraDevice} to itself: other sound on it (YouTube, Spotify) is muted while this is on.`
+        : ENGINE_NOTES[this.activeEngine];
+    this.engineMissingEl.textContent =
+      this.nativeMissingReason === 'unsupported'
+        ? 'Low latency modes are Windows-only'
+        : 'Native engine not built (npm run build:engine)';
     this.engineWarningEl.hidden = this.activeEngine === 'ultra';
     this.engineMissingEl.hidden = this.nativeAvailable;
-    if (this.kitSelect) this.kitSelect.disabled = this.engineBusy;
-    this.outputSelect.disabled = this.engineBusy;
+    if (this.kitSelect) this.kitSelect.disabled = this.engineBusy && this.lockPickers;
+    this.outputSelect.disabled = this.engineBusy && this.lockPickers;
   }
 
   /** Native options are disabled, with a note, when drum-engine.exe is not there. */
-  setNativeAvailable(available: boolean): void {
+  setNativeAvailable(available: boolean, reason: 'missing' | 'unsupported' = 'missing'): void {
     this.nativeAvailable = available;
+    this.nativeMissingReason = reason;
     this.updateEngineControl();
   }
 
   /** Shows the running mode and, after a fallback, why. */
-  setActiveEngine(mode: AudioEngineMode, reason: string | null): void {
+  setActiveEngine(mode: AudioEngineMode, reason: string | null, device: string | null = null): void {
     this.activeEngine = mode;
+    this.ultraDevice = device;
     this.engineReasonEl.hidden = reason === null;
     this.engineReasonEl.textContent = reason ?? '';
     this.updateEngineControl();
   }
 
   /** Locks the control and the kit/output pickers while an engine switch (and kit reload) runs. */
-  setEngineBusy(busy: boolean): void {
+  setEngineBusy(busy: boolean, lockPickers = busy): void {
     this.engineBusy = busy;
+    this.lockPickers = lockPickers;
     this.updateEngineControl();
   }
 
