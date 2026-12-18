@@ -1,14 +1,16 @@
 # DrumCompanion
 
-DrumCompanion is a real-time MIDI drum kit visualizer built with Electron and Web MIDI. It renders a front-facing drum kit and highlights each piece with velocity-sensitive glow as you play.
+DrumCompanion turns an electronic drum kit into a practice rig: it plays realistic sampled drum sounds for every pad you hit and shows a live 3D view of your kit. Built with Electron, Web MIDI, Web Audio and three.js, and tested with a Yamaha DTX432K.
 
 ## Features
 
-- Low-latency MIDI input via the Web MIDI API
-- Front-facing SVG drum kit with animated hit response
-- Yamaha DTX and General MIDI presets
-- MIDI Learn for custom note mappings
-- Persistent settings (last device + custom mapping)
+- Realistic kit sound from free multisampled drum libraries (velocity layers, round robins, hi-hat choke)
+- Live 3D front view of the kit that reacts to every hit
+- Tap-each-pad setup that learns your kit's notes, rim/edge zones and hi-hat pedal
+- Hi-hat pedal opens and closes the hi-hat (sound and 3D view)
+- Kit picker with master and per-piece volume
+- Automatically connects to the first MIDI device it finds
+- Advanced MIDI mapping table with MIDI Learn, plus Yamaha DTX and General MIDI presets
 - Keyboard fallback for quick testing
 
 ## Getting Started
@@ -19,17 +21,91 @@ DrumCompanion is a real-time MIDI drum kit visualizer built with Electron and We
    npm install
    ```
 
-2. Start the app:
+2. Download the drum samples (about 720 MB, see [Drum samples](#drum-samples)):
+
+   ```sh
+   npm run fetch-kits
+   ```
+
+3. Start the app:
 
    ```sh
    npm start
    ```
 
+## Drum samples
+
+The sound comes from free sampled drum kits. They are not stored in this repository (they are large and keep their own licenses), so you download them once.
+
+### Install the free kits
+
+Run:
+
+```sh
+npm run fetch-kits
+```
+
+This downloads every kit listed in `scripts/kits.json` into the `kits/` folder of the project, unpacks it, and adds the `drumcompanion.json` file that tells the app which sample plays for which pad. Kits that are already there are skipped, so it is safe to run again (for example after pulling new kits).
+
+| Kit | Style | Size | License |
+| --- | --- | --- | --- |
+| [AVL Black Pearl](https://www.bandshed.net/avldrumkits/) | Pop/rock | 21 MB | CC BY-SA 3.0 |
+| [AVL Red Zeppelin](https://www.bandshed.net/avldrumkits/) | Rock, big kick and bright snare | 28 MB | CC BY-SA 3.0 |
+| [AVL Blonde Bop](https://www.bandshed.net/avldrumkits/) | Jazz | 31 MB | CC BY-SA 3.0 |
+| [MuldjordKit](https://freepats.zenvoid.org/Percussion/acoustic-drum-kit.html) | Natural acoustic | 162 MB | CC BY 4.0 |
+| [Salamander Drumkit](https://archive.org/details/SalamanderDrumkit) | Natural acoustic, deep sampled | 481 MB | CC BY-SA 3.0 |
+
+Then pick a kit in **Settings → Sound**. Each kit's credits show there, and its license file stays in its folder.
+
+### Where the app looks for kits
+
+- Running from source (`npm start`): `kits/` in the project folder.
+- Installed app (Windows): `%APPDATA%\DrumCompanion\kits\`. Copy the kit folders from the project's `kits/` folder there (or run `npm run fetch-kits` and copy the result).
+
+Each kit is one folder whose name matches the `id` in its `drumcompanion.json`.
+
+### Add your own SFZ kit
+
+Any drum kit in [SFZ format](https://sfzformat.com/) can be added:
+
+1. Put the kit in `kits/<your-kit-id>/` (the `.sfz` file and its samples).
+2. Add `kits/<your-kit-id>/drumcompanion.json` that maps each pad to the SFZ key numbers to play:
+
+   ```json
+   {
+     "id": "your-kit-id",
+     "name": "My Kit",
+     "sfz": "MyKit.sfz",
+     "credits": "My Kit by Someone, CC BY 4.0, https://example.com",
+     "sounds": {
+       "kick:head": [36],
+       "snare:head": [38],
+       "snare:rim": [37],
+       "hihat-closed:head": [42],
+       "hihat-open:head": [46],
+       "hihat-pedal:head": [44],
+       "tom-high:head": [48],
+       "tom-mid:head": [45],
+       "tom-low:head": [41],
+       "crash:head": [49],
+       "ride:head": [51],
+       "ride:bell": [53]
+     }
+   }
+   ```
+
+   Use the files in `scripts/kit-mappings/` as examples. A pad with no entry falls back to that drum's `head` sound.
+3. Restart the app and pick the kit in **Settings → Sound**.
+
+To share a kit with everyone, add its download to `scripts/kits.json` and its mapping to `scripts/kit-mappings/<id>.json` instead; `npm run fetch-kits` does the rest.
+
 ## Usage
 
-- Open Settings (gear icon) and select a MIDI device.
-- Hit pads to see the kit respond in real time.
-- Use Learn in the mapping table to remap notes.
+- Plug in your kit: the app connects to it automatically (or pick it in Settings → MIDI Device).
+- On first run, follow the pad setup: hit each pad when asked, and press then release the hi-hat pedal. Run it again any time from Settings → Sound → **Run pad setup again**.
+- Turn your drum module's own volume down and listen through the computer's headphones or speakers, so you only hear the sampled kit.
+- Pick a kit and set volumes in Settings → Sound.
+- Use Learn in the Advanced mapping table to fine-tune single notes.
 - Keyboard fallback:
   - A: Kick
   - S: Snare
@@ -44,9 +120,11 @@ DrumCompanion is a real-time MIDI drum kit visualizer built with Electron and We
 
 - `npm start` - Run the Electron app in development mode
 - `npm test` - Run the Jest test suite
+- `npm run fetch-kits` - Download the free drum sample kits into `kits/`
 - `npm run lint` - Lint the TypeScript source
 - `npm run package` - Package the app
 - `npm run make` - Build distributables
+- `python scripts/make-icon.py` - Redraw the app icon in `assets/` (needs Pillow)
 
 ## Notes
 
