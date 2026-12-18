@@ -6,6 +6,7 @@
 import './styles/main.css';
 import './styles/settings.css';
 import './styles/mapping-profiles.css';
+import './styles/kit-customizer.css';
 
 import { MIDIManager } from './midi/midi-manager';
 import { WebAudioEngine } from './audio/audio-engine';
@@ -30,6 +31,9 @@ import { hihatOpenness, initialHihatState, resolveHit } from './pads/resolve-hit
 import type { HihatState, PadHit, PadMap } from './pads/pad-types';
 import type { KitInfo } from '../main/kit-protocol';
 import { TipsButton } from './ui/tips-button';
+import { KitCustomizer } from './ui/kit-customizer';
+import { parseKitLook, type KitLook } from './scene/kit-look';
+import { assessStoredPresets, serializePresets, type UserLookPreset } from './looks/look-presets-store';
 
 const KEYBOARD_MAP: Record<string, DrumPieceId> = {
 	a: 'kick',
@@ -247,6 +251,55 @@ const setupSound = async (): Promise<void> => {
 	await loadKit(initialKit.id);
 };
 
+// --- Kit look ---
+
+let lookSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingLook: KitLook | null = null;
+
+const flushLook = (): void => {
+	if (lookSaveTimer) clearTimeout(lookSaveTimer);
+	lookSaveTimer = null;
+	if (pendingLook) void save('kitLook', pendingLook);
+	pendingLook = null;
+};
+
+const saveLookSoon = (look: KitLook): void => {
+	pendingLook = look;
+	if (lookSaveTimer) clearTimeout(lookSaveTimer);
+	lookSaveTimer = setTimeout(flushLook, SAVE_DEBOUNCE_MS);
+};
+
+window.addEventListener('beforeunload', flushLook);
+
+const setupCustomizer = (
+	look: KitLook,
+	storedPresets: { failed: boolean; value?: unknown },
+	settings: SettingsPanel,
+): void => {
+	const assessed = assessStoredPresets(storedPresets);
+	let pendingBackup: unknown = assessed.backup;
+	const customizer = new KitCustomizer({
+		root: settingsRoot,
+		canvasHost: kitContainer,
+		scene,
+		look,
+		presets: assessed.presets,
+	});
+	customizer.onLookChange(saveLookSoon);
+	customizer.onPresetsChange((list: UserLookPreset[]) => {
+		// Keep what was on disk before the first overwrite (once per session).
+		if (pendingBackup !== undefined) {
+			void save('kitLookPresetsBackup', pendingBackup);
+			pendingBackup = undefined;
+		}
+		void save('kitLookPresets', serializePresets(list));
+	});
+	if (assessed.status === 'load-failed') customizer.setPresetsLocked('Saved looks could not be loaded.');
+	else if (assessed.status === 'partial') customizer.setPresetsNotice('Some saved looks could not be read; a backup was kept.');
+	customizer.onOpen(() => settings.close());
+	settings.onOpen(() => customizer.close());
+};
+
 // --- Hits ---
 
 const playHit = (hit: PadHit, velocity: number): void => {
@@ -357,12 +410,17 @@ const init = async (): Promise<void> => {
 	scene.render();
 	attachKeyboardFallback();
 
-	const [storedPadMap, storedSound, storedProfiles, storedActiveProfile] = await Promise.all([
+	const [storedPadMap, storedSound, storedProfiles, storedActiveProfile, storedLook, storedLookPresets] = await Promise.all([
 		loadPadMap(),
 		load('soundSettings'),
 		readStrict('mappingProfiles'),
 		load('activeMappingProfile'),
+		load('kitLook'),
+		readStrict('kitLookPresets'),
 	]);
+	// A missing or malformed look falls back field by field to the default (parseKitLook never throws).
+	const look = parseKitLook(storedLook);
+	scene.applyLook(look);
 	soundValues = parseSoundSettings(storedSound);
 	if (storedPadMap) setPadMap(storedPadMap, false);
 
@@ -399,7 +457,8 @@ const init = async (): Promise<void> => {
 	if (activeProfile && JSON.stringify(activeProfile.padMap) !== JSON.stringify(serializePadMap(padMap))) {
 		profilesPanel.setModified(true);
 	}
-	new SettingsPanel(settingsRoot, deviceSelector, soundContainer, mappingEditor, profilesContainer);
+	const settings = new SettingsPanel(settingsRoot, deviceSelector, soundContainer, mappingEditor, profilesContainer);
+	setupCustomizer(look, storedLookPresets, settings);
 
 	setupOverlay.onComplete((map) => {
 		setPadMap(map, true);
