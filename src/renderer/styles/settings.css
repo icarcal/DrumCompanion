@@ -333,3 +333,60 @@
 }
 
 /* Scrollbars: see the app-wide rules in main.css. */
+
+/* --- One dropdown style for every select in Settings (matches the app's dark + orange identity) --- */
+
+#settings-root .settings-panel select {
+  width: 100%;
+  height: 38px;
+  padding: 0 36px 0 12px;
+  border: 1px solid var(--stroke, rgba(255, 255, 255, 0.08));
+  border-radius: 10px;
+  background-color: rgba(255, 255, 255, 0.04);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='none' stroke='%239fb0bb' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round' d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  color: var(--text, #eef2f4);
+  font: 500 13px/1 var(--font-body, 'Sora', sans-serif);
+  text-overflow: ellipsis;
+  cursor: pointer;
+  appearance: none;
+  color-scheme: dark;
+  outline: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+#settings-root .settings-panel select:hover {
+  border-color: rgba(255, 255, 255, 0.18);
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
+#settings-root .settings-panel select:focus-visible,
+#settings-root .settings-panel select:focus {
+  border-color: var(--accent, #f4b05a);
+  box-shadow: 0 0 0 3px var(--accent-soft, rgba(244, 176, 90, 0.2));
+}
+
+#settings-root .settings-panel select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* The open list is drawn by Chromium; give its options the dark theme too. */
+#settings-root .settings-panel select option {
+  background: #111820;
+  color: #eef2f4;
+}
+
+.output-hint {
+  margin: -2px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted, #9fb0bb);
+}
+
+.output-missing {
+  margin: -4px 0 0;
+  font-size: 12px;
+  color: var(--warn, #f4b05a);
+}
