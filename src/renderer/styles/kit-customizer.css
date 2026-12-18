@@ -189,7 +189,7 @@
   font: 600 12px/1.1 var(--font-body);
   white-space: nowrap;
   cursor: pointer;
-  transition: color 0.15s, background 0.15s;
+  transition: background-color 0.15s;
 }
 
 .kc-tab:hover {

@@ -12,6 +12,8 @@ export type Edit = (mutate: (look: KitLook) => void, final: boolean) => void;
 export interface Ctx {
   look: () => KitLook;
   edit: Edit;
+  /** Closes the open undo gesture (a continuous control lost focus). */
+  end: () => void;
   /** Registers a function run after every look change. */
   sync: (fn: (look: KitLook) => void) => void;
 }
@@ -56,6 +58,7 @@ export function colorField(ctx: Ctx, label: string, field: string, get: (l: KitL
   wrap.append(input, hex);
   input.addEventListener('input', () => ctx.edit((l) => set(l, input.value), false));
   input.addEventListener('change', () => ctx.edit((l) => set(l, input.value), true));
+  input.addEventListener('blur', ctx.end);
   ctx.sync((l) => {
     const v = get(l);
     if (input.value !== v) input.value = v;
@@ -119,6 +122,7 @@ export function slider(ctx: Ctx, label: string, field: string, spec: SliderSpec,
   wrap.append(input, out);
   input.addEventListener('input', () => ctx.edit((l) => set(l, Number(input.value)), false));
   input.addEventListener('change', () => ctx.edit((l) => set(l, Number(input.value)), true));
+  input.addEventListener('blur', ctx.end);
   ctx.sync((l) => {
     const v = get(l);
     if (Number(input.value) !== v) input.value = String(v);
@@ -138,6 +142,7 @@ export function textField(ctx: Ctx, label: string, field: string, maxLength: num
   input.dataset.field = field;
   input.addEventListener('input', () => ctx.edit((l) => set(l, input.value), false));
   input.addEventListener('change', () => ctx.edit((l) => set(l, input.value), true));
+  input.addEventListener('blur', ctx.end);
   ctx.sync((l) => {
     const v = get(l);
     if (input.value !== v && document.activeElement !== input) input.value = v;

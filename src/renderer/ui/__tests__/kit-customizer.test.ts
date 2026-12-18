@@ -199,6 +199,23 @@ describe('undo and reset', () => {
     expect(input('stage.brightness').value).toBe('1');
     expect(q<HTMLButtonElement>('.kc-undo').disabled).toBe(true);
   });
+  it('a color drag that never fires change does not swallow the next click', () => {
+    fire(input('shells.color'), '#111111', 'input');
+    segBtn('shells.finish', 'gloss').click();
+    q<HTMLButtonElement>('.kc-undo').click();
+    expect(kc.getLook().shells).toMatchObject({ color: '#111111', finish: 'sparkle' });
+    q<HTMLButtonElement>('.kc-undo').click();
+    expect(kc.getLook().shells.color).toBe(DEFAULT_LOOK.shells.color);
+  });
+  it('blur ends a continuous gesture', () => {
+    const c = input('shells.color');
+    fire(c, '#111111', 'input');
+    c.dispatchEvent(new Event('blur'));
+    fire(c, '#222222', 'input');
+    c.dispatchEvent(new Event('blur'));
+    q<HTMLButtonElement>('.kc-undo').click();
+    expect(kc.getLook().shells.color).toBe('#111111');
+  });
   it('keeps at most 30 steps', () => {
     const h = new LookHistory();
     for (let i = 0; i < 40; i++) {
@@ -432,6 +449,21 @@ describe('presets', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(saved[saved.length - 1].map((p) => p.name)).toEqual(['Imported', 'imported (2)']);
     expect(kc.getLook().hardware).toBe('gold');
+  });
+  it('imports a long colliding name with the counter inside the length limit', async () => {
+    const long = 'N'.repeat(59);
+    click('.kc-save-new');
+    typeName(long);
+    click('.kc-name-ok');
+    const file = q<HTMLInputElement>('.kc-import-file');
+    Object.defineProperty(file, 'files', { value: [{ text: async () => JSON.stringify({ format: LOOK_EXPORT_FORMAT, version: 1, name: long, look: {} }) }] });
+    file.dispatchEvent(new Event('change'));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(root.querySelector('.kc-error')).toBeNull();
+    const names = saved[saved.length - 1].map((p) => p.name);
+    expect(names).toHaveLength(2);
+    expect(names[1].endsWith(' (2)')).toBe(true);
+    expect(names[1].length).toBeLessThanOrEqual(60);
   });
   it('shows an import error', async () => {
     const file = q<HTMLInputElement>('.kc-import-file');

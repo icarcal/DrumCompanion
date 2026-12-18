@@ -216,6 +216,8 @@ export class KitCustomizer {
   // ---------------------------------------------------------------- editing
 
   private edit = (mutate: (look: KitLook) => void, final: boolean): void => {
+    // A final or discrete edit never joins an open gesture (e.g. a color drag whose `change` never fired).
+    if (final) this.history.end();
     const before = parseKitLook(this.look);
     mutate(this.look);
     this.look = parseKitLook(this.look);
@@ -245,7 +247,7 @@ export class KitCustomizer {
 
   private renderTab(): void {
     this.syncers = [];
-    const ctx: Ctx = { look: () => this.look, edit: this.edit, sync: (fn) => this.syncers.push(fn) };
+    const ctx: Ctx = { look: () => this.look, edit: this.edit, end: () => this.history.end(), sync: (fn) => this.syncers.push(fn) };
     for (const [id, b] of this.tabButtons) {
       b.classList.toggle('on', id === this.tab);
       b.setAttribute('aria-selected', String(id === this.tab));
