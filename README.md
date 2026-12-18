@@ -127,6 +127,16 @@ To share a kit with everyone, add its download to `scripts/kits.json` and its ma
 - `npm run make` - Build distributables
 - `python scripts/make-icon.py` - Redraw the app icon in `assets/` (needs Pillow)
 
+## Audio engine (Settings → Sound)
+
+The **Audio engine** switch picks how hits reach your ears:
+
+- **Standard:** the built-in browser audio (Web Audio). Works everywhere, about 55 ms from pad to sound.
+- **Low latency:** the native engine in WASAPI shared mode. Other apps (YouTube, Spotify) keep playing. About 25 ms.
+- **Ultra low:** the native engine in WASAPI exclusive mode, about 12 ms. It takes the chosen output device for itself, so other sound on that device is muted while it is on. It never takes over a device you didn't choose: if the chosen device is busy, unplugged or doesn't answer, it steps down to Low latency.
+
+If a native mode fails, the app falls back (Ultra low → Low latency → Standard) and shows the reason under the switch. A crash or a missing engine goes straight to Standard; pick the mode again to retry. The output device you chose carries over between engines by its Windows name. The native modes are Windows only and need the engine built (below).
+
 ## Native audio engine
 
 The Low latency and Ultra low audio modes use a small native program, `native/bin/drum-engine.exe`, built from `native/engine.c` with [miniaudio](https://miniaud.io) (vendored in `native/vendor`). It is Windows only (WASAPI) and is compiled with a local copy of the Zig toolchain, which works as a self-contained C compiler and is not committed:
