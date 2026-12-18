@@ -179,6 +179,17 @@ describe('MappingEditor', () => {
     document.body.removeChild(container);
   });
 
+  it('setMap replaces the map and refreshes notes without notifying', () => {
+    editor.render();
+    const cb = jest.fn();
+    editor.onMapChange(cb);
+    editor.setMap({ name: 'Custom', noteToPiece: new Map<number, DrumPieceId>([[60, 'kick'], [61, 'kick']]) });
+    const kickRow = container.querySelector('tr[data-piece-id="kick"] .note-cell');
+    expect(kickRow!.textContent).toBe('60, 61');
+    expect(editor.getCurrentMap().noteToPiece.get(36)).toBeUndefined();
+    expect(cb).not.toHaveBeenCalled();
+  });
+
   it('renders a table with all drum pieces', () => {
     editor.render();
     const rows = container.querySelectorAll('table tbody tr');
@@ -354,6 +365,7 @@ describe('SettingsPanel', () => {
   let container: HTMLElement;
   let deviceSelector: DeviceSelector;
   let mappingEditor: MappingEditor;
+  let soundContainer: HTMLElement;
   let panel: SettingsPanel;
 
   beforeEach(() => {
@@ -365,7 +377,10 @@ describe('SettingsPanel', () => {
     deviceSelector = new DeviceSelector(selectorContainer);
     mappingEditor = new MappingEditor(editorContainer, GM_DRUM_MAP);
 
-    panel = new SettingsPanel(container, deviceSelector, mappingEditor);
+    soundContainer = document.createElement('div');
+    soundContainer.innerHTML = '<div class="sound-settings">sound</div>';
+
+    panel = new SettingsPanel(container, deviceSelector, soundContainer, mappingEditor);
   });
 
   afterEach(() => {
@@ -422,6 +437,16 @@ describe('SettingsPanel', () => {
     // The mapping editor renders a table
     const tableEl = panelEl!.querySelector('table');
     expect(tableEl).not.toBeNull();
+  });
+
+  it('contains the sound section above the advanced mapping section', () => {
+    mappingEditor.render();
+    const headings = Array.from(container.querySelectorAll('.settings-panel h3')).map((h) => h.textContent);
+    expect(headings).toEqual(['MIDI Device', 'Sound', 'Advanced: MIDI Mapping']);
+    const sections = Array.from(container.querySelectorAll('.settings-panel .settings-section'));
+    expect(sections[1].contains(soundContainer)).toBe(true);
+    expect(sections[1].querySelector('.sound-settings')).not.toBeNull();
+    expect(sections[2].querySelector('table')).not.toBeNull();
   });
 
   it('clicking toggle button opens the panel', () => {

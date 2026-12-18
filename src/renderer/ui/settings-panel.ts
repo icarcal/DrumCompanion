@@ -12,6 +12,7 @@ export class SettingsPanel {
   constructor(
     container: HTMLElement,
     deviceSelector: DeviceSelector,
+    soundContainer: HTMLElement,
     mappingEditor: MappingEditor,
   ) {
     this.container = container;
@@ -57,11 +58,21 @@ export class SettingsPanel {
 
     this.panel.appendChild(deviceSection);
 
+    // Sound section: SoundSettings re-renders into its own container, so mount it as is.
+    const soundSection = document.createElement('div');
+    soundSection.classList.add('settings-section');
+    const soundLabel = document.createElement('h3');
+    soundLabel.textContent = 'Sound';
+    soundSection.appendChild(soundLabel);
+    soundContainer.classList.add('sound-settings-wrapper');
+    soundSection.appendChild(soundContainer);
+    this.panel.appendChild(soundSection);
+
     // Mapping editor section
     const mappingSection = document.createElement('div');
     mappingSection.classList.add('settings-section');
     const mappingLabel = document.createElement('h3');
-    mappingLabel.textContent = 'MIDI Mapping';
+    mappingLabel.textContent = 'Advanced: MIDI Mapping';
     mappingSection.appendChild(mappingLabel);
 
     const editorContainer = document.createElement('div');

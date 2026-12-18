@@ -135,6 +135,13 @@ export class MappingEditor {
     this.notifyChange();
   }
 
+  /** Replaces the shown map (e.g. after pad setup) without notifying listeners. */
+  setMap(map: DrumMap): void {
+    this.currentMap = this.cloneMap(map);
+    this.updateTableNotes();
+    this.syncPresetSelection();
+  }
+
   getCurrentMap(): DrumMap {
     return this.currentMap;
   }
