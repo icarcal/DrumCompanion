@@ -6,6 +6,7 @@ export class SettingsPanel {
   private panel: HTMLElement;
   private toggleBtn: HTMLButtonElement;
   private isOpen: boolean = false;
+  private readonly openCbs: (() => void)[] = [];
   private deviceSelector: DeviceSelector;
   private mappingEditor: MappingEditor;
 
@@ -122,6 +123,12 @@ export class SettingsPanel {
   open(): void {
     this.isOpen = true;
     this.panel.classList.add('open');
+    for (const cb of this.openCbs) cb();
+  }
+
+  /** Called whenever the panel opens (e.g. to close the Customize kit drawer). */
+  onOpen(cb: () => void): void {
+    this.openCbs.push(cb);
   }
 
   close(): void {
