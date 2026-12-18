@@ -27,7 +27,7 @@ if (!existsSync(zig)) {
 }
 
 mkdirSync(outDir, { recursive: true });
-const args = ['cc', '-O2', '-std=c11', '-Wall', '-Wextra', '-Wno-unused-function',
+const args = ['cc', '-O2', '-std=c11', '-Wall', '-Wextra', '-Wno-unused-function', '-DNDEBUG',
   '-target', 'x86_64-windows-gnu', src, '-o', out, '-lole32'];
 console.log(`> ${['zig', ...args].join(' ')}`);
 const t0 = Date.now();

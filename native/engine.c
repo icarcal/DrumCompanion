@@ -38,6 +38,10 @@
 #include <io.h>
 #include <fcntl.h>
 #endif
+#if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)
+#include <xmmintrin.h>
+#define HAVE_SSE_CSR 1
+#endif
 
 /* ------------------------------------------------------------------------ */
 /* Constants                                                                 */
@@ -56,22 +60,27 @@
 #define CLIP_KNEE 0.8f            /* soft clip is the identity below this */
 #define LINE_MAX_BYTES 8192
 #define FLUSH_TIMEOUT_MS 1000
+#define HEADROOM_LIVE 56          /* above this many live voices, fade the oldest */
+#define MAX_TOTAL_BYTES ((uint64_t)2 << 30) /* 2 GB of decoded audio */
 
 /* ------------------------------------------------------------------------ */
 /* Samples                                                                   */
 /* ------------------------------------------------------------------------ */
 
 typedef struct {
-  float *data;       /* interleaved stereo; owned by the stdin thread */
+  float *data;       /* interleaved, 1 or 2 channels; owned by the stdin thread */
   uint32_t frames;
+  uint32_t channels;
 } Sample;
 
-/* Published sample table. The stdin thread writes `frames` first and then
- * stores `data` with release order; the audio thread loads `data` with
- * acquire order, so a non-NULL pointer always comes with valid frames. */
+/* Published sample table. The stdin thread writes `frames` and `channels`
+ * first and then stores `data` with release order; the audio thread loads
+ * `data` with acquire order, so a non-NULL pointer always comes with valid
+ * frames and channels. */
 typedef struct {
   _Atomic(float *) data;
   _Atomic uint32_t frames;
+  _Atomic uint32_t channels;
 } SampleSlot;
 
 static SampleSlot g_slots[MAX_SAMPLES];
@@ -130,6 +139,7 @@ typedef struct {
   int active;
   const float *data;
   uint32_t frames;
+  uint32_t channels; /* 1 = mono (both sides), 2 = stereo */
   uint32_t pos;
   float gain;
   int32_t group;
@@ -180,6 +190,7 @@ static void mixer_play(Mixer *m, int32_t sampleId, float gain, int32_t group, in
   float *data = atomic_load_explicit(&g_slots[sampleId].data, memory_order_acquire);
   if (!data) return; /* unloaded since the command was queued */
   uint32_t frames = atomic_load_explicit(&g_slots[sampleId].frames, memory_order_relaxed);
+  uint32_t channels = atomic_load_explicit(&g_slots[sampleId].channels, memory_order_relaxed);
 
   /* Per-key cap: like the Web Audio engine, once this key already has
    * MAX_VOICES_PER_KEY live voices, fade the oldest ones out. */
@@ -199,15 +210,32 @@ static void mixer_play(Mixer *m, int32_t sampleId, float gain, int32_t group, in
     live--;
   }
 
-  /* Slot: a free one; else the fading voice that is quietest; else the
-   * oldest voice (hard cut, only when all 64 voices are live). */
+  /* Pool headroom: keep at most HEADROOM_LIVE live voices (counting the new
+   * one) by fading the oldest live voices over 30 ms. The pool then always
+   * holds fading voices, so a full pool only ever cuts a fading voice. */
+  int liveAll = 0;
+  for (int i = 0; i < MAX_VOICES; i++)
+    if (m->voices[i].active && !m->voices[i].fading) liveAll++;
+  while (liveAll + 1 > HEADROOM_LIVE) {
+    Voice *oldest = NULL;
+    for (int i = 0; i < MAX_VOICES; i++) {
+      Voice *v = &m->voices[i];
+      if (v->active && !v->fading && (!oldest || v->serial < oldest->serial)) oldest = v;
+    }
+    if (!oldest) break;
+    voice_fade(m, oldest, STEAL_FADE_MS);
+    liveAll--;
+  }
+
+  /* Slot: a free one; else the fading voice that is quietest now (gain *
+   * fade); else the oldest voice (unreachable with the headroom above). */
   Voice *slot = NULL;
   for (int i = 0; i < MAX_VOICES && !slot; i++)
     if (!m->voices[i].active) slot = &m->voices[i];
   if (!slot) {
     for (int i = 0; i < MAX_VOICES; i++) {
       Voice *v = &m->voices[i];
-      if (v->fading && (!slot || v->fade < slot->fade)) slot = v;
+      if (v->fading && (!slot || v->gain * v->fade < slot->gain * slot->fade)) slot = v;
     }
   }
   if (!slot) {
@@ -219,6 +247,7 @@ static void mixer_play(Mixer *m, int32_t sampleId, float gain, int32_t group, in
   slot->active = 1;
   slot->data = data;
   slot->frames = frames;
+  slot->channels = channels;
   slot->pos = 0;
   slot->gain = gain;
   slot->group = group;
@@ -280,12 +309,14 @@ static void mixer_render(Mixer *m, float *out, uint32_t frames) {
     if (!v->active) continue;
     uint32_t left = v->frames - v->pos;
     uint32_t n = frames < left ? frames : left;
-    const float *src = v->data + (size_t)v->pos * CHANNELS;
+    const uint32_t ch = v->channels;
+    const float *src = v->data + (size_t)v->pos * ch;
+    const uint32_t r = ch - 1; /* right-channel offset: 0 for mono */
     float g = v->gain;
     if (!v->fading) {
       for (uint32_t f = 0; f < n; f++) {
-        out[2 * f] += src[2 * f] * g;
-        out[2 * f + 1] += src[2 * f + 1] * g;
+        out[2 * f] += src[ch * f] * g;
+        out[2 * f + 1] += src[ch * f + r] * g;
       }
     } else {
       float fade = v->fade;
@@ -293,8 +324,8 @@ static void mixer_render(Mixer *m, float *out, uint32_t frames) {
       for (uint32_t f = 0; f < n && left; f++) {
         fade = --left ? fade - v->fadeStep : 0.0f; /* lands on exactly 0 */
         float k = g * fade;
-        out[2 * f] += src[2 * f] * k;
-        out[2 * f + 1] += src[2 * f + 1] * k;
+        out[2 * f] += src[ch * f] * k;
+        out[2 * f + 1] += src[ch * f + r] * k;
       }
       v->fade = fade;
       v->fadeLeft = left;
@@ -338,8 +369,12 @@ static int g_ctxOk = 0;
 static ma_device g_dev;
 static int g_devOpen = 0;
 static _Atomic int g_closing = 0;
+static _Atomic int g_lostReported = 0; /* {"event":"stopped"} sent, "started" not yet */
 static uint32_t g_flushGen = 0;
 static Sample g_owned[MAX_SAMPLES]; /* stdin thread's view; frees from here */
+static uint64_t g_totalBytes = 0;   /* decoded audio currently held */
+static uint64_t g_hotErrors = 0;    /* play/choke/master/line errors sent as events */
+static int g_lastUnloadPath = 0;    /* 0 direct, 1 flush handshake, 2 device stop */
 
 #ifdef _WIN32
 static CRITICAL_SECTION g_outLock;
@@ -376,8 +411,21 @@ static void reply_error(const char *msg) {
   out_line(buf);
 }
 
+/* Hot-path commands never get a normal reply; their failures are events. */
+static void event_error(const char *cmd, const char *msg) {
+  char buf[1024];
+  snprintf(buf, sizeof buf, "{\"event\":\"error\",\"cmd\":\"%s\",\"error\":\"", cmd);
+  json_escape(buf, sizeof buf - 3, msg);
+  strcat(buf, "\"}");
+  g_hotErrors++;
+  out_line(buf);
+}
+
 static void audio_cb(ma_device *d, void *out, const void *in, ma_uint32 frames) {
   (void)d; (void)in;
+#ifdef HAVE_SSE_CSR
+  _mm_setcsr(_mm_getcsr() | 0x8040); /* flush-to-zero + denormals-are-zero */
+#endif
   mixer_process(&g_mixer, &g_ring, (float *)out, frames);
   uint32_t live = 0;
   for (int i = 0; i < MAX_VOICES; i++) live += (uint32_t)g_mixer.voices[i].active;
@@ -386,11 +434,20 @@ static void audio_cb(ma_device *d, void *out, const void *in, ma_uint32 frames) 
   atomic_fetch_add_explicit(&g_framesOut, frames, memory_order_relaxed);
 }
 
+/* "stopped" and "started" are each sent once per transition, whichever of
+ * the notification callback or the next hot-path command sees it first. */
+static void report_stopped(void) {
+  if (!atomic_exchange(&g_lostReported, 1)) out_line("{\"event\":\"stopped\"}");
+}
+static void report_started(void) {
+  if (atomic_exchange(&g_lostReported, 0)) out_line("{\"event\":\"started\"}");
+}
+
 static void notify_cb(const ma_device_notification *n) {
-  if (n->type == ma_device_notification_type_stopped && !atomic_load(&g_closing))
-    out_line("{\"event\":\"stopped\"}");
-  else if (n->type == ma_device_notification_type_rerouted)
-    out_line("{\"event\":\"rerouted\"}");
+  if (atomic_load(&g_closing)) return;
+  if (n->type == ma_device_notification_type_stopped) report_stopped();
+  else if (n->type == ma_device_notification_type_started) report_started();
+  else if (n->type == ma_device_notification_type_rerouted) out_line("{\"event\":\"rerouted\"}");
 }
 
 static void device_close(void) {
@@ -399,6 +456,7 @@ static void device_close(void) {
   ma_device_uninit(&g_dev); /* waits for the audio thread to finish */
   g_devOpen = 0;
   atomic_store(&g_closing, 0);
+  atomic_store(&g_lostReported, 0);
   /* No consumer now: drop queued commands, silence voices, and apply any
    * pending master target immediately so it carries over to the next open. */
   ring_reset(&g_ring);
@@ -410,6 +468,17 @@ static void device_close(void) {
 
 static int audio_running(void) {
   return g_devOpen && ma_device_is_started(&g_dev);
+}
+
+/* Whether a consumer drains the ring; the self-test swaps in a fake. */
+static int (*g_consumerRunning)(void) = audio_running;
+
+/* Hot-path gate: an open device that stopped without our close (unplugged
+ * device chosen by index) drops the command and reports "stopped" once. */
+static int device_live(void) {
+  if (ma_device_is_started(&g_dev)) { report_started(); return 1; }
+  report_stopped();
+  return 0;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -452,36 +521,39 @@ static void cmd_play(char *args) {
   int32_t id, group, key; float gain;
   if (!parse_int(next_tok(&args), &id) || !parse_float(next_tok(&args), &gain) ||
       !parse_int(next_tok(&args), &group) || !parse_int(next_tok(&args), &key) || !no_more(&args)) {
-    reply_error("usage: play <sampleId> <gain> <group> <voiceKey>");
+    event_error("play", "usage: play <sampleId> <gain> <group> <voiceKey>");
     return;
   }
-  if (id < 0 || id >= MAX_SAMPLES || !g_owned[id].data) { reply_error("play: sample not loaded"); return; }
-  if (gain < 0.0f || gain > MAX_GAIN) { reply_error("play: gain out of range"); return; }
-  if (!g_devOpen) { reply_error("play: device not open"); return; }
+  if (id < 0 || id >= MAX_SAMPLES || !g_owned[id].data) { event_error("play", "sample not loaded"); return; }
+  if (gain < 0.0f || gain > MAX_GAIN) { event_error("play", "gain out of range"); return; }
+  if (!g_devOpen) { event_error("play", "device not open"); return; }
+  if (!device_live()) return;
   Cmd c = { .type = CMD_PLAY, .sample = id, .gain = gain, .group = group, .key = key };
-  if (!ring_push(&g_ring, &c)) reply_error("play: command queue full");
+  if (!ring_push(&g_ring, &c)) event_error("play", "command queue full");
 }
 
 static void cmd_choke(char *args) {
   int32_t group; float ms;
   if (!parse_int(next_tok(&args), &group) || !parse_float(next_tok(&args), &ms) || !no_more(&args) || ms < 0.0f || ms > 60000.0f) {
-    reply_error("usage: choke <group> <fadeMs>");
+    event_error("choke", "usage: choke <group> <fadeMs 0..60000>");
     return;
   }
   if (!g_devOpen) return; /* no voices can be sounding */
+  if (!device_live()) return;
   Cmd c = { .type = CMD_CHOKE, .group = group, .fadeMs = ms };
-  if (!ring_push(&g_ring, &c)) reply_error("choke: command queue full");
+  if (!ring_push(&g_ring, &c)) event_error("choke", "command queue full");
 }
 
 static void cmd_master(char *args) {
   float gain;
   if (!parse_float(next_tok(&args), &gain) || !no_more(&args) || gain < 0.0f || gain > MAX_GAIN) {
-    reply_error("usage: master <gain 0..16>");
+    event_error("master", "usage: master <gain 0..16>");
     return;
   }
   if (!g_devOpen) { g_mixer.master = g_mixer.masterTarget = gain; g_mixer.masterRampLeft = 0; return; }
+  if (!device_live()) return;
   Cmd c = { .type = CMD_MASTER, .gain = gain };
-  if (!ring_push(&g_ring, &c)) reply_error("master: command queue full");
+  if (!ring_push(&g_ring, &c)) event_error("master", "command queue full");
 }
 
 static void cmd_devices(char *args) {
@@ -542,6 +614,7 @@ static void cmd_open(char *args) {
   c.periods = 2;
   c.performanceProfile = ma_performance_profile_low_latency;
   c.wasapi.noAutoConvertSRC = MA_TRUE;
+  c.noFixedSizedCallback = MA_TRUE; /* take the device's period as is */
   c.dataCallback = audio_cb;
   c.notificationCallback = notify_cb;
 
@@ -583,40 +656,66 @@ static void cmd_close(char *args) {
   out_line("{\"closed\":true}");
 }
 
-/* Decodes a file to float32 stereo at ENGINE_RATE. Returns NULL on failure
- * with `err` set. */
-static float *decode_file(const char *utf8Path, uint32_t *outFrames, char *err, size_t errCap) {
-  ma_decoder_config dc = ma_decoder_config_init(ma_format_f32, CHANNELS, ENGINE_RATE);
-  ma_decoder dec;
+static ma_result decoder_open(const char *utf8Path, ma_uint32 channels, ma_decoder *dec, char *err, size_t errCap) {
+  ma_decoder_config dc = ma_decoder_config_init(ma_format_f32, channels, ENGINE_RATE);
   ma_result r;
 #ifdef _WIN32
   int wlen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8Path, -1, NULL, 0);
-  if (wlen <= 0) { snprintf(err, errCap, "load: path is not valid UTF-8"); return NULL; }
+  if (wlen <= 0) { snprintf(err, errCap, "load: path is not valid UTF-8"); return MA_INVALID_ARGS; }
   wchar_t *wpath = malloc((size_t)wlen * sizeof(wchar_t));
-  if (!wpath) { snprintf(err, errCap, "out of memory"); return NULL; }
+  if (!wpath) { snprintf(err, errCap, "out of memory"); return MA_OUT_OF_MEMORY; }
   MultiByteToWideChar(CP_UTF8, 0, utf8Path, -1, wpath, wlen);
-  r = ma_decoder_init_file_w(wpath, &dc, &dec);
+  r = ma_decoder_init_file_w(wpath, &dc, dec);
   free(wpath);
 #else
-  r = ma_decoder_init_file(utf8Path, &dc, &dec);
+  r = ma_decoder_init_file(utf8Path, &dc, dec);
 #endif
-  if (r != MA_SUCCESS) { snprintf(err, errCap, "load: cannot decode: %s", ma_result_description(r)); return NULL; }
+  if (r != MA_SUCCESS) snprintf(err, errCap, "load: cannot decode: %s", ma_result_description(r));
+  return r;
+}
+
+/* Decodes a file to float32 at ENGINE_RATE, keeping mono files mono and
+ * mixing anything wider than stereo down to stereo. Fails rather than go
+ * past `maxBytes`. Returns NULL on failure with `err` set. */
+static float *decode_file(const char *utf8Path, uint64_t maxBytes, uint32_t *outFrames, uint32_t *outChannels,
+                          char *err, size_t errCap) {
+  ma_decoder dec;
+  if (decoder_open(utf8Path, 0, &dec, err, errCap) != MA_SUCCESS) return NULL;
+  if (dec.outputChannels != 1 && dec.outputChannels != 2) {
+    ma_decoder_uninit(&dec);
+    if (decoder_open(utf8Path, 2, &dec, err, errCap) != MA_SUCCESS) return NULL;
+  }
+  const size_t ch = dec.outputChannels;
+  size_t maxFrames = (size_t)(maxBytes / (ch * sizeof(float)));
+  if (maxFrames > MAX_SAMPLE_FRAMES) maxFrames = MAX_SAMPLE_FRAMES;
+  const char *tooBig = maxFrames == MAX_SAMPLE_FRAMES ? "load: sample longer than 5 minutes"
+                                                      : "load: over the 2 GB cap for decoded audio; unload-all first";
 
   ma_uint64 expect = 0;
   ma_decoder_get_length_in_pcm_frames(&dec, &expect);
-  size_t cap = expect > 0 && expect < MAX_SAMPLE_FRAMES ? (size_t)expect + 1024 : ENGINE_RATE;
-  float *buf = malloc(cap * CHANNELS * sizeof(float));
+  size_t cap = expect > 0 && expect < maxFrames ? (size_t)expect + 1024 : ENGINE_RATE;
+  if (cap > maxFrames) cap = maxFrames;
+  if (cap == 0) { ma_decoder_uninit(&dec); snprintf(err, errCap, "%s", tooBig); return NULL; }
+  float *buf = malloc(cap * ch * sizeof(float));
   size_t have = 0;
+  ma_result r = MA_SUCCESS;
   while (buf) {
     if (have == cap) {
-      if (cap >= MAX_SAMPLE_FRAMES) { free(buf); buf = NULL; ma_decoder_uninit(&dec); snprintf(err, errCap, "load: sample longer than 5 minutes"); return NULL; }
-      size_t ncap = cap * 2 > MAX_SAMPLE_FRAMES ? MAX_SAMPLE_FRAMES : cap * 2;
-      float *nb = realloc(buf, ncap * CHANNELS * sizeof(float));
+      if (cap >= maxFrames) {
+        /* Full: it is too big only if the file still has audio left. */
+        float probe[2];
+        ma_uint64 more = 0;
+        ma_decoder_read_pcm_frames(&dec, probe, 1, &more);
+        if (more == 0) { r = MA_AT_END; break; }
+        free(buf); ma_decoder_uninit(&dec); snprintf(err, errCap, "%s", tooBig); return NULL;
+      }
+      size_t ncap = cap * 2 > maxFrames ? maxFrames : cap * 2;
+      float *nb = realloc(buf, ncap * ch * sizeof(float));
       if (!nb) { free(buf); buf = NULL; break; }
       buf = nb; cap = ncap;
     }
     ma_uint64 got = 0;
-    r = ma_decoder_read_pcm_frames(&dec, buf + have * CHANNELS, cap - have, &got);
+    r = ma_decoder_read_pcm_frames(&dec, buf + have * ch, cap - have, &got);
     have += (size_t)got;
     if (r != MA_SUCCESS || got == 0) break;
   }
@@ -624,12 +723,25 @@ static float *decode_file(const char *utf8Path, uint32_t *outFrames, char *err, 
   if (!buf) { snprintf(err, errCap, "out of memory"); return NULL; }
   if (r != MA_SUCCESS && r != MA_AT_END) { free(buf); snprintf(err, errCap, "load: decode error: %s", ma_result_description(r)); return NULL; }
   if (have == 0) { free(buf); snprintf(err, errCap, "load: file has no audio"); return NULL; }
-  float *shrunk = realloc(buf, have * CHANNELS * sizeof(float));
+  float *shrunk = realloc(buf, have * ch * sizeof(float));
   if (shrunk) buf = shrunk;
-  /* Sanitise: a corrupt file must not inject NaN/Inf into the mix. */
-  for (size_t i = 0; i < have * CHANNELS; i++) if (!isfinite(buf[i])) buf[i] = 0.0f;
+  /* Sanitise: no NaN/Inf from a corrupt file, and no denormals. */
+  for (size_t i = 0; i < have * ch; i++)
+    if (!isfinite(buf[i]) || fabsf(buf[i]) < 1e-15f) buf[i] = 0.0f;
   *outFrames = (uint32_t)have;
+  *outChannels = (uint32_t)ch;
   return buf;
+}
+
+/* Publishes a decoded buffer in slot `id` (stdin thread). */
+static void sample_publish(int id, float *data, uint32_t frames, uint32_t channels) {
+  g_owned[id].data = data;
+  g_owned[id].frames = frames;
+  g_owned[id].channels = channels;
+  g_totalBytes += (uint64_t)frames * channels * sizeof(float);
+  atomic_store_explicit(&g_slots[id].frames, frames, memory_order_relaxed);
+  atomic_store_explicit(&g_slots[id].channels, channels, memory_order_relaxed);
+  atomic_store_explicit(&g_slots[id].data, data, memory_order_release);
 }
 
 static void cmd_load(char *args) {
@@ -641,13 +753,10 @@ static void cmd_load(char *args) {
   if (id < 0 || id >= MAX_SAMPLES) { reply_error("load: sampleId out of range (0..16383)"); return; }
   if (g_owned[id].data) { reply_error("load: sampleId already loaded; unload-all first"); return; }
   char err[512];
-  uint32_t frames = 0;
-  float *data = decode_file(path, &frames, err, sizeof err);
+  uint32_t frames = 0, channels = 0;
+  float *data = decode_file(path, MAX_TOTAL_BYTES - g_totalBytes, &frames, &channels, err, sizeof err);
   if (!data) { reply_error(err); return; }
-  g_owned[id].data = data;
-  g_owned[id].frames = frames;
-  atomic_store_explicit(&g_slots[id].frames, frames, memory_order_relaxed);
-  atomic_store_explicit(&g_slots[id].data, data, memory_order_release);
+  sample_publish(id, data, frames, channels);
   char buf[96];
   snprintf(buf, sizeof buf, "{\"loaded\":%d,\"frames\":%u}", id, frames);
   out_line(buf);
@@ -673,15 +782,17 @@ static int unload_all(void) {
   if (count == 0) return 0;
 
   int safe = 0;
-  if (audio_running()) {
+  g_lastUnloadPath = 0;
+  if (g_consumerRunning()) {
     Cmd c = { .type = CMD_FLUSH, .gen = ++g_flushGen };
     if (ring_push(&g_ring, &c)) {
       for (int waited = 0; waited < FLUSH_TIMEOUT_MS; waited++) {
-        if (atomic_load_explicit(&g_mixer.flushAck, memory_order_acquire) == g_flushGen) { safe = 1; break; }
+        if (atomic_load_explicit(&g_mixer.flushAck, memory_order_acquire) == g_flushGen) { safe = 1; g_lastUnloadPath = 1; break; }
         sleep_ms(1);
       }
     }
-    if (!safe) {
+    if (!safe && g_devOpen) {
+      g_lastUnloadPath = 2;
       atomic_store(&g_closing, 1);
       ma_device_stop(&g_dev); /* returns once the callback is no longer running */
       ring_reset(&g_ring);
@@ -698,8 +809,10 @@ static int unload_all(void) {
     free(g_owned[i].data);
     g_owned[i].data = NULL;
     g_owned[i].frames = 0;
+    g_owned[i].channels = 0;
     atomic_store(&g_slots[i].frames, 0);
   }
+  g_totalBytes = 0;
   return count;
 }
 
@@ -713,11 +826,18 @@ static void cmd_unload_all(char *args) {
 static void cmd_stats(char *args) {
   if (!no_more(&args)) { reply_error("usage: stats"); return; }
   uint32_t queued = atomic_load(&g_ring.head) - atomic_load(&g_ring.tail);
-  char buf[256];
-  snprintf(buf, sizeof buf, "{\"stats\":{\"open\":%s,\"running\":%s,\"callbacks\":%llu,\"frames\":%llu,\"queued\":%u,\"voices\":%u}}",
+  ma_uint32 period = g_devOpen ? g_dev.playback.internalPeriodSizeInFrames : 0;
+  ma_uint32 periods = g_devOpen ? g_dev.playback.internalPeriods : 0;
+  ma_uint32 rate = g_devOpen ? g_dev.playback.internalSampleRate : 0;
+  double ms = rate ? 1000.0 * period * periods / rate : 0.0;
+  char buf[512];
+  snprintf(buf, sizeof buf,
+           "{\"stats\":{\"open\":%s,\"running\":%s,\"callbacks\":%llu,\"frames\":%llu,\"queued\":%u,\"voices\":%u,"
+           "\"hotErrors\":%llu,\"periodFrames\":%u,\"periods\":%u,\"sampleRate\":%u,\"bufferMs\":%.2f,\"loadedMB\":%.1f}}",
            g_devOpen ? "true" : "false", audio_running() ? "true" : "false",
            (unsigned long long)atomic_load(&g_callbacks), (unsigned long long)atomic_load(&g_framesOut),
-           queued, atomic_load(&g_liveVoices));
+           queued, atomic_load(&g_liveVoices), (unsigned long long)g_hotErrors,
+           period, periods, rate, ms, (double)g_totalBytes / (1024.0 * 1024.0));
   out_line(buf);
 }
 
@@ -759,17 +879,12 @@ static void check(int ok, const char *what) {
   else { printf("  FAIL %s\n", what); g_failures++; }
 }
 
-static int st_publish(int id, uint32_t frames, float (*gen)(uint32_t f, int ch)) {
-  float *d = malloc((size_t)frames * CHANNELS * sizeof(float));
+static int st_publish(int id, uint32_t frames, uint32_t channels, float (*gen)(uint32_t f, int ch)) {
+  float *d = malloc((size_t)frames * channels * sizeof(float));
   if (!d) return 0;
-  for (uint32_t f = 0; f < frames; f++) {
-    d[2 * f] = gen(f, 0);
-    d[2 * f + 1] = gen(f, 1);
-  }
-  g_owned[id].data = d;
-  g_owned[id].frames = frames;
-  atomic_store(&g_slots[id].frames, frames);
-  atomic_store(&g_slots[id].data, d);
+  for (uint32_t f = 0; f < frames; f++)
+    for (uint32_t c = 0; c < channels; c++) d[channels * f + c] = gen(f, (int)c);
+  sample_publish(id, d, frames, channels);
   return 1;
 }
 
@@ -781,6 +896,7 @@ static void st_push(Cmd c) { ring_push(&g_ring, &c); }
 static void st_play(int id, float gain, int group, int key) {
   st_push((Cmd){ .type = CMD_PLAY, .sample = id, .gain = gain, .group = group, .key = key });
 }
+static void st_choke(int group, float ms) { st_push((Cmd){ .type = CMD_CHOKE, .group = group, .fadeMs = ms }); }
 static int st_active(int key) {
   int n = 0;
   for (int i = 0; i < MAX_VOICES; i++) if (g_mixer.voices[i].active && (key < 0 || g_mixer.voices[i].key == key)) n++;
@@ -788,17 +904,42 @@ static int st_active(int key) {
 }
 static int st_live(int key) {
   int n = 0;
-  for (int i = 0; i < MAX_VOICES; i++) if (g_mixer.voices[i].active && !g_mixer.voices[i].fading && g_mixer.voices[i].key == key) n++;
+  for (int i = 0; i < MAX_VOICES; i++)
+    if (g_mixer.voices[i].active && !g_mixer.voices[i].fading && (key < 0 || g_mixer.voices[i].key == key)) n++;
   return n;
 }
+static Voice *st_voice(int key) {
+  for (int i = 0; i < MAX_VOICES; i++) if (g_mixer.voices[i].active && g_mixer.voices[i].key == key) return &g_mixer.voices[i];
+  return NULL;
+}
 static void st_reset(void) { ring_reset(&g_ring); mixer_init(&g_mixer, ENGINE_RATE); }
+static int approx(float a, float b, float tol) { return fabsf(a - b) <= tol; }
+
+#ifdef _WIN32
+/* Fake audio thread for the offline unload-all handshake test. */
+static _Atomic int g_fakeStop = 0;
+static _Atomic int g_fakeCallbacks = 0;
+static int fake_running(void) { return 1; }
+static DWORD WINAPI fake_audio_thread(LPVOID arg) {
+  (void)arg;
+  static float buf[128 * CHANNELS];
+  while (!atomic_load(&g_fakeStop)) {
+    mixer_process(&g_mixer, &g_ring, buf, 128);
+    atomic_fetch_add(&g_fakeCallbacks, 1);
+    Sleep(1);
+  }
+  return 0;
+}
+#endif
 
 static int selftest(void) {
   enum { BLOCK = 128, BIG = ENGINE_RATE * 2 };
   static float out[BIG * CHANNELS];
+  const uint32_t stealFrames = (uint32_t)(ENGINE_RATE * STEAL_FADE_MS / 1000.0f); /* 1440 */
   printf("drum-engine selftest\n");
 
-  if (!st_publish(0, 1000, gen_ramp) || !st_publish(1, ENGINE_RATE * 2, gen_dc) || !st_publish(2, ENGINE_RATE, gen_square)) {
+  if (!st_publish(0, 1000, 2, gen_ramp) || !st_publish(1, ENGINE_RATE * 2, 2, gen_dc) ||
+      !st_publish(2, ENGINE_RATE, 2, gen_square) || !st_publish(3, 1000, 1, gen_ramp)) {
     printf("FAIL: out of memory\n");
     return 1;
   }
@@ -818,7 +959,7 @@ static int selftest(void) {
   check(silent, "output is exactly 0 after the sample ends");
   check(st_active(-1) == 0, "voice is freed after the sample ends");
 
-  /* Same, but split across 128-frame callbacks (position carries over). */
+  /* Same, split across 128-frame callbacks (position carries over). */
   st_reset();
   st_play(0, 0.25f, -1, 1);
   exact = 1;
@@ -826,13 +967,25 @@ static int selftest(void) {
     mixer_process(&g_mixer, &g_ring, out, BLOCK);
     for (uint32_t f = 0; f < BLOCK; f++) {
       uint32_t g = base + f;
-      float want = g < 1000 ? (float)(g % 100) / 200.0f * 0.25f : 0.0f;
-      if (out[2 * f] != want) exact = 0;
+      float wl = g < 1000 ? (float)(g % 100) / 200.0f * 0.25f : 0.0f;
+      float wr = g < 1000 ? -(float)(g % 100) / 200.0f * 0.25f : 0.0f;
+      if (out[2 * f] != wl || out[2 * f + 1] != wr) exact = 0;
     }
   }
-  check(exact, "same play rendered in 128-frame blocks is sample-exact");
+  check(exact, "same play rendered in 128-frame blocks is sample-exact on L and R");
 
-  /* 2. Voice cap: 9 plays on one key -> 8 live, oldest fading; it dies in 30 ms. */
+  /* Mono sample: same values on both sides. */
+  st_reset();
+  st_play(3, 0.5f, -1, 1);
+  mixer_process(&g_mixer, &g_ring, out, 1000);
+  exact = 1;
+  for (uint32_t f = 0; f < 1000; f++) {
+    float w = (float)(f % 100) / 200.0f * 0.5f;
+    if (out[2 * f] != w || out[2 * f + 1] != w) exact = 0;
+  }
+  check(exact, "mono sample plays sample * gain exactly on both L and R");
+
+  /* 2. Voice cap: 9 plays on one key -> 8 live, oldest fading. */
   st_reset();
   for (int i = 0; i < 9; i++) st_play(1, 0.01f, -1, 7);
   st_play(1, 0.01f, -1, 8); /* another key, untouched */
@@ -845,41 +998,58 @@ static int selftest(void) {
   }
   check(oldestFading, "the stolen voice is the oldest one");
   check(st_live(8) == 1, "other keys are not affected by the cap");
-  mixer_process(&g_mixer, &g_ring, out, (uint32_t)(ENGINE_RATE * STEAL_FADE_MS / 1000.0f));
-  check(st_active(7) == 8, "stolen voice is gone within 30 ms");
+  mixer_process(&g_mixer, &g_ring, out, stealFrames - 2); /* 1439 frames since the steal */
+  check(st_active(7) == 9, "stolen voice is still sounding 1 frame before 30 ms");
+  mixer_process(&g_mixer, &g_ring, out, 1);
+  check(st_active(7) == 8, "stolen voice is gone at exactly 30 ms");
   for (int i = 0; i < 20; i++) st_play(1, 0.01f, -1, 7);
   mixer_process(&g_mixer, &g_ring, out, 1);
   check(st_live(7) == 8, "20 more plays on the key still leave exactly 8 live voices");
 
-  /* Steal fade is a smooth ramp: one voice at DC 0.5, gain 1, steal it. */
+  /* Steal fade curve: one voice at DC 0.5, gain 1; 8 silent plays steal it.
+   * Linear fade over 1440 frames: frame k (0-based) = 0.5 * (1 - (k+1)/1440). */
   st_reset();
   st_play(1, 1.0f, -1, 3);
   mixer_process(&g_mixer, &g_ring, out, 10);
-  for (int i = 0; i < 8; i++) st_play(0, 0.0f, -1, 3); /* silent plays push it over the cap */
-  mixer_process(&g_mixer, &g_ring, out, 1440);
+  for (int i = 0; i < 8; i++) st_play(0, 0.0f, -1, 3);
+  mixer_process(&g_mixer, &g_ring, out, stealFrames);
   int mono = 1;
-  for (int f = 1; f < 1440; f++) if (out[2 * f] > out[2 * (f - 1)]) mono = 0;
-  check(mono && out[0] < 0.5f && out[0] > 0.49f && out[2 * 1439] == 0.0f && st_active(3) == 0, "steal fade ramps 0.5 -> 0 over 30 ms with no step up");
+  for (uint32_t f = 1; f < stealFrames; f++) if (out[2 * f] > out[2 * (f - 1)]) mono = 0;
+  printf("    steal fade: out[0]=%.6f out[719]=%.6f out[1438]=%.8f out[1439]=%.8f\n", out[0], out[2 * 719], out[2 * 1438], out[2 * 1439]);
+  check(mono, "steal fade never steps up");
+  check(approx(out[0], 0.5f * (1.0f - 1.0f / 1440.0f), 1e-6f), "steal fade starts one step below 0.5 (no jump)");
+  check(approx(out[2 * 719], 0.25f, 1e-4f), "steal fade is at 0.25 halfway (frame 719 of 1440)");
+  check(out[2 * 1438] > 0.0f && approx(out[2 * 1438], 0.5f / 1440.0f, 1e-5f), "steal fade is still audible on frame 1438");
+  check(out[2 * 1439] == 0.0f && st_active(3) == 0, "steal fade is exactly 0 on frame 1439 and the voice is freed");
 
-  /* 3. Choke: DC voice in group 4, choke 4 over 20 ms. */
+  /* 3. Choke: group 4 holds a fresh voice A (gain 0.5) and a voice B (gain 0.5)
+   * already fading slowly; group 5 holds C (gain 0.5). Choke 4 over 20 ms. */
   st_reset();
-  st_play(1, 1.0f, 4, 10);
-  st_play(1, 0.5f, 5, 11); /* different group keeps playing */
+  st_play(1, 0.5f, 4, 12);            /* B */
+  st_play(1, 0.5f, 5, 11);            /* C: 0.25 */
+  st_choke(4, 1000.0f);               /* B starts a slow 1 s fade */
   mixer_process(&g_mixer, &g_ring, out, 64);
-  st_push((Cmd){ .type = CMD_CHOKE, .group = 4, .fadeMs = 20.0f });
+  float bFade = st_voice(12) ? st_voice(12)->fade : -1.0f;
+  st_play(1, 0.5f, 4, 10);            /* A, fresh (keeps the sum under the clip knee) */
+  mixer_process(&g_mixer, &g_ring, out, 64);
+  check(st_voice(12) && st_voice(12)->fading && bFade < 1.0f && bFade > 0.99f, "voice B is already fading slowly before the choke");
+  float bBefore = st_voice(12) ? st_voice(12)->fade : 0.0f;
+  st_choke(4, 20.0f);
   uint32_t fadeFrames = ENGINE_RATE * 20 / 1000; /* 960 */
   mixer_process(&g_mixer, &g_ring, out, fadeFrames + 100);
-  /* Output = voice4 fading from 0.5 + voice5 constant 0.25. */
   int dec = 1, reached = 1;
   for (uint32_t f = 1; f < fadeFrames; f++) if (out[2 * f] > out[2 * (f - 1)]) dec = 0;
-  for (uint32_t f = fadeFrames; f < fadeFrames + 100; f++) if (fabsf(out[2 * f] - 0.25f) > 1e-6f) reached = 0;
+  for (uint32_t f = fadeFrames - 1; f < fadeFrames + 100; f++) if (fabsf(out[2 * f] - 0.25f) > 1e-6f) reached = 0;
+  float midWant = 0.25f + (0.25f + 0.25f * bBefore) * 0.5f; /* both fades halfway */
+  printf("    choke: out[0]=%.6f out[479]=%.6f (want ~%.6f) out[959]=%.6f\n", out[0], out[2 * 479], midWant, out[2 * 959]);
   check(dec, "choke fade decreases monotonically");
-  check(reached, "choked voice reaches 0 within the 20 ms fade (only the other group remains)");
-  check(st_active(10) == 0 && st_active(11) == 1, "choked voice is freed; the other group's voice is not");
-  st_push((Cmd){ .type = CMD_CHOKE, .group = -1, .fadeMs = 0.0f });
+  check(approx(out[2 * 479], midWant, 2e-3f) && out[2 * 479] > 0.25f + 0.2f, "choke is a fade, not a cut: halfway both voices are at about half level");
+  check(reached, "both choked voices reach 0 within the 20 ms fade (only group 5 remains)");
+  check(st_active(10) == 0 && st_active(12) == 0 && st_active(11) == 1, "both choked voices are freed; the other group's voice is not");
+  st_choke(-1, 0.0f);
   mixer_process(&g_mixer, &g_ring, out, 1);
   check(st_active(11) == 1, "choke -1 (no group) chokes nothing");
-  st_push((Cmd){ .type = CMD_CHOKE, .group = 5, .fadeMs = 0.0f });
+  st_choke(5, 0.0f);
   mixer_process(&g_mixer, &g_ring, out, 2);
   check(st_active(11) == 0 && out[0] == 0.0f, "choke with 0 ms silences on the next frame");
 
@@ -897,11 +1067,31 @@ static int selftest(void) {
     if (d > maxStep) maxStep = d;
   }
   check(out[0] < 0.5f && out[0] > 0.499f, "master ramp starts from the old gain (no jump)");
+  check(approx(out[2 * 239], 0.5f * 0.6f, 1e-4f), "master ramp is halfway (0.6) after 5 ms");
   check(rampMono, "master ramp is monotonic");
   check(maxStep < 0.5f * 0.8f / ramp * 1.01f, "master ramp has no step bigger than one ramp increment");
   check(out[2 * (ramp - 1)] == 0.5f * 0.2f && out[2 * (ramp + 49)] == 0.5f * 0.2f, "master reaches exactly 0.2 after 10 ms and holds");
 
-  /* 5. 100 simultaneous full-scale plays at gain 4: no NaN, never above 1. */
+  /* 5. Pool headroom: 64 plays on distinct keys. Live voices stay at 56;
+   * the oldest 8 fade over 30 ms. Key 3 has the lowest gain. */
+  st_reset();
+  for (int i = 0; i < 64; i++) st_play(1, i == 3 ? 0.001f : 0.01f, -1, i);
+  mixer_process(&g_mixer, &g_ring, out, 1);
+  int oldestFade = 1;
+  for (int i = 0; i < 8; i++) if (!st_voice(i) || !st_voice(i)->fading) oldestFade = 0;
+  check(st_active(-1) == 64 && st_live(-1) == 56 && oldestFade, "64 plays: 56 live voices, the oldest 8 fading");
+  /* Full pool: the 65th play takes the quietest fading voice (gain * fade). */
+  st_play(1, 0.01f, -1, 100);
+  mixer_process(&g_mixer, &g_ring, out, 1);
+  int othersKept = 1;
+  for (int i = 0; i < 8; i++) if (i != 3 && !st_voice(i)) othersKept = 0;
+  check(st_voice(100) && !st_voice(3) && othersKept, "full pool: the new voice replaces the quietest fading voice (key 3), not the first one");
+  check(st_live(-1) == 56 && st_voice(8) && st_voice(8)->fading, "full pool: headroom faded the next-oldest live voice");
+  for (int i = 0; i < 200; i++) st_play(1, 0.01f, -1, 1000 + i);
+  mixer_process(&g_mixer, &g_ring, out, 1);
+  check(st_live(-1) == 56 && st_active(-1) == 64, "after 200 more plays: still 56 live voices, pool full of fading ones");
+
+  /* 6. 100 simultaneous full-scale plays at gain 4: no NaN, never above 1. */
   st_reset();
   for (int i = 0; i < 100; i++) st_play(2, 4.0f, i % 3, i);
   float peak = 0.0f; int nan = 0;
@@ -917,25 +1107,45 @@ static int selftest(void) {
   check(peak <= 1.0f, "100 simultaneous plays: no sample above 1.0");
   check(peak > 0.9f, "100 simultaneous plays: soft clip still reaches near full scale");
 
-  /* Soft clip is the identity below the knee and continuous. */
   check(soft_clip(0.8f) == 0.8f && soft_clip(-0.3f) == -0.3f, "soft clip is the identity below 0.8");
   check(soft_clip(1000.0f) <= 1.0f && soft_clip(-1000.0f) >= -1.0f && soft_clip(0.0f / 0.0f) == 0.0f, "soft clip bounds +-1 and maps NaN to 0");
 
-  /* 6. Flush (unload-all handshake) kills voices and acknowledges. */
+  /* 7. Flush command kills voices and acknowledges. */
   st_reset();
   st_play(1, 1.0f, -1, 1);
   st_push((Cmd){ .type = CMD_FLUSH, .gen = 42 });
   mixer_process(&g_mixer, &g_ring, out, 4);
   check(st_active(-1) == 0 && atomic_load(&g_mixer.flushAck) == 42 && out[0] == 0.0f, "flush kills every voice and acknowledges its generation");
 
+#ifdef _WIN32
+  /* 8. unload_all end to end against a fake audio thread. */
+  st_reset();
+  g_consumerRunning = fake_running;
+  atomic_store(&g_fakeStop, 0);
+  HANDLE th = CreateThread(NULL, 0, fake_audio_thread, NULL, 0, NULL);
+  for (int i = 0; i < 10; i++) st_play(1, 0.01f, -1, i);
+  while (atomic_load(&g_fakeCallbacks) < 3) Sleep(1);
+  uint64_t bytesBefore = g_totalBytes;
+  int freed = unload_all();
+  int path = g_lastUnloadPath;
+  atomic_store(&g_fakeStop, 1);
+  WaitForSingleObject(th, INFINITE);
+  CloseHandle(th);
+  g_consumerRunning = audio_running;
+  int allNull = 1;
+  for (int i = 0; i < 4; i++) if (g_owned[i].data || atomic_load(&g_slots[i].data)) allNull = 0;
+  check(freed == 4 && path == 1 && bytesBefore > 0 && g_totalBytes == 0 && allNull,
+        "unload-all with a running audio thread: flush handshake acked, 4 samples freed, slots cleared");
+  check(st_active(-1) == 0, "unload-all left no voice pointing at freed memory");
+#endif
+
   /* Unpublished sample: a queued play is ignored by the audio thread. */
   st_reset();
-  atomic_store(&g_slots[0].data, NULL);
   st_play(0, 1.0f, -1, 1);
   mixer_process(&g_mixer, &g_ring, out, 4);
   check(st_active(-1) == 0, "play of an unpublished sample is ignored");
 
-  for (int i = 0; i < 3; i++) { free(g_owned[i].data); g_owned[i].data = NULL; atomic_store(&g_slots[i].data, NULL); }
+  unload_all();
 
   if (g_failures) {
     printf("selftest FAILED: %d of %d checks failed\n", g_failures, g_checks);
@@ -956,12 +1166,37 @@ static void shutdown_engine(void) {
   g_ctxOk = 0;
 }
 
+#ifdef _WIN32
+#define getc_fast _getc_nolock /* stdin is only read by the main thread */
+#else
+#define getc_fast getc
+#endif
+
+/* Reads one line (without the newline) into `line`. Returns its true length
+ * (NUL bytes included), -1 at EOF, or -2 for a line that did not fit (the
+ * rest of it is consumed). */
+static long read_line(char *line, size_t cap) {
+  size_t n = 0;
+  int ch;
+  int overflow = 0;
+  while ((ch = getc_fast(stdin)) != EOF && ch != '\n') {
+    if (n + 1 < cap) line[n++] = (char)ch;
+    else overflow = 1;
+  }
+  if (ch == EOF && n == 0 && !overflow) return -1;
+  if (overflow) return -2;
+  line[n] = 0;
+  return (long)n;
+}
+
 int main(int argc, char **argv) {
   mixer_init(&g_mixer, ENGINE_RATE);
+#ifdef _WIN32
+  InitializeCriticalSection(&g_outLock);
+#endif
   if (argc > 1 && strcmp(argv[1], "--selftest") == 0) return selftest();
 
 #ifdef _WIN32
-  InitializeCriticalSection(&g_outLock);
   _setmode(_fileno(stdin), _O_BINARY);
   _setmode(_fileno(stdout), _O_BINARY);
 #endif
@@ -973,16 +1208,13 @@ int main(int argc, char **argv) {
 
   static char line[LINE_MAX_BYTES];
   int quit = 0;
-  while (!quit && fgets(line, sizeof line, stdin)) {
-    size_t len = strlen(line);
-    if (len == sizeof line - 1 && line[len - 1] != '\n') {
-      int ch;
-      while ((ch = fgetc(stdin)) != EOF && ch != '\n') {}
-      reply_error("line too long");
-      continue;
-    }
-    while (len && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = 0;
-    if (memchr(line, 0, len)) { reply_error("line contains a NUL byte"); continue; }
+  while (!quit) {
+    long got = read_line(line, sizeof line);
+    if (got == -1) break; /* EOF: the parent is gone */
+    if (got == -2) { event_error("line", "line too long"); continue; }
+    size_t len = (size_t)got;
+    if (len && line[len - 1] == '\r') line[--len] = 0;
+    if (strlen(line) != len) { event_error("line", "line contains a NUL byte"); continue; }
     quit = dispatch(line);
   }
   shutdown_engine();
