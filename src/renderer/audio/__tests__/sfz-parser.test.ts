@@ -72,4 +72,19 @@ describe('parseSfz', () => {
     expect(parseSfz('')).toEqual([]);
     expect(parseSfz('  \n// only comment\n')).toEqual([]);
   });
+
+  describe('CC conditions', () => {
+    it('drops a region whose CC range excludes 0', () => {
+      const r = parseSfz('<region> sample=a.wav key=42 locc64=2 hicc64=18');
+      expect(r).toHaveLength(0);
+    });
+    it('keeps a region whose CC range includes 0', () => {
+      const r = parseSfz('<region> sample=a.wav key=42 locc64=0 hicc64=10');
+      expect(r).toHaveLength(1);
+    });
+    it('inherits a group-level locc and drops its regions', () => {
+      const r = parseSfz('<group> key=42 locc64=2 hicc64=18\n<region> sample=a.wav\n<region> sample=b.wav\n<group> key=42\n<region> sample=c.wav');
+      expect(r.map((x) => x.sample)).toEqual(['c.wav']);
+    });
+  });
 });

@@ -6,7 +6,7 @@ import { DRUM_PIECE_IDS } from '../../renderer/drums/drum-types';
 const dir = path.resolve(__dirname, '../../../scripts/kit-mappings');
 const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
 const ZONES = ['head', 'rim', 'bell', 'edge'];
-const REQUIRED = ['kick:head', 'snare:head', 'hihat-closed:head', 'tom-high:head', 'crash:head', 'ride:head'];
+const REQUIRED = ['kick:head', 'snare:head', 'hihat-closed:head', 'tom-high:head', 'tom-mid:head', 'tom-low:head', 'crash:head', 'ride:head'];
 
 describe('kit mappings', () => {
   it('finds mapping files', () => {

@@ -33,6 +33,10 @@ function num(value: string | undefined, fallback: number): number {
 
 function toRegion(ops: Opcodes, defaultPath: string): SfzRegion | null {
   if (!ops.sample) return null;
+  // Controllers are never sent, so every CC sits at 0: drop regions whose range excludes 0.
+  for (const [name, value] of Object.entries(ops)) {
+    if (/^locc\d+$/.test(name) && num(value, 0) > 0) return null;
+  }
   const key = ops.key !== undefined ? parseKey(ops.key) : NaN;
   const lo = ops.lokey !== undefined ? parseKey(ops.lokey) : key;
   const hi = ops.hikey !== undefined ? parseKey(ops.hikey) : key;
