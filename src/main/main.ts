@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain, net, protocol } from 'electron';
 import Store from 'electron-store';
+import { isPermissionCheckAllowed } from './permissions';
 import { devRootFor, handleKitRequest, kitsRootFor, listKitsIn } from './kit-protocol';
 
 declare const MAIN_WINDOW_WEBPACK_ENTRY: string;
@@ -46,9 +47,8 @@ const createWindow = (): void => {
   );
 
   mainWindow.webContents.session.setPermissionCheckHandler(
-    (_webContents, permission) => {
-      return permission === 'midi' || permission === 'midiSysex';
-    }
+    (webContents, permission, requestingOrigin) =>
+      isPermissionCheckAllowed(permission, requestingOrigin, webContents?.getURL() ?? '')
   );
 
   mainWindow.loadURL(MAIN_WINDOW_WEBPACK_ENTRY);
