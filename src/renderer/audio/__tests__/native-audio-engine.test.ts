@@ -1,0 +1,345 @@
+import {
+  NativeAudioEngine,
+  NativeBridge,
+  NativeBridgeEvent,
+  NativeEngineError,
+  NativeIpcApi,
+  createIpcBridge,
+} from '../native-audio-engine';
+import { velocityToGain } from '../sampler';
+
+const SFZ = `
+<region> sample=snare/1.wav lokey=38 hikey=38 lovel=1 hivel=127
+<region> sample=snare/3 b.wav lokey=40 hikey=40 lovel=1 hivel=127 volume=-6
+<region> sample=hat/open.wav lokey=46 hikey=46 group=2 off_by=1
+<region> sample=hat/closed.wav lokey=42 hikey=42 group=1
+`;
+
+const MAPPING = {
+  id: 'a',
+  name: 'Kit A',
+  sfz: 'sfz dir/kit.sfz',
+  credits: 'credits a',
+  sounds: { 'snare:head': [38], 'snare:rim': [40], 'hihat-open:head': [46], 'hihat-closed:head': [42] },
+};
+
+function makeFetch() {
+  return jest.fn(async (url: string) => {
+    const body = (b: string) => ({ ok: true, status: 200, json: async () => JSON.parse(b), text: async () => b });
+    if (url.endsWith('drumcompanion.json')) return body(JSON.stringify(MAPPING));
+    if (url.endsWith('.sfz')) return body(SFZ);
+    return { ok: false, status: 404 };
+  }) as unknown as typeof fetch;
+}
+
+const OPENED = { mode: 'shared' as const, device: 'Speakers (A)', periodFrames: 480, periods: 2, sampleRate: 48000, bufferMs: 20 };
+
+function makeBridge() {
+  let listener: ((e: NativeBridgeEvent) => void) | null = null;
+  const bridge = {
+    available: jest.fn(async () => true),
+    devices: jest.fn(async () => [
+      { index: 0, name: 'Speakers (A)', isDefault: true },
+      { index: 1, name: 'Headphones (B)', isDefault: false },
+    ]),
+    open: jest.fn(async (mode: 'shared' | 'exclusive', device: string | null) => ({ ...OPENED, mode, device: device ?? 'Speakers (A)' })),
+    load: jest.fn(async (_id: number, _url: string) => 1000),
+    unloadAll: jest.fn(async () => {}),
+    shutdown: jest.fn(async () => {}),
+    stats: jest.fn(async () => ({ open: true, running: true, bufferMs: 10, periodFrames: 240, periods: 2, sampleRate: 48000 })),
+    play: jest.fn(),
+    choke: jest.fn(),
+    master: jest.fn(),
+    onEvent: jest.fn((cb: (e: NativeBridgeEvent) => void) => {
+      listener = cb;
+      return () => {
+        listener = null;
+      };
+    }),
+  };
+  const emit = (e: NativeBridgeEvent) => listener?.(e);
+  return { bridge, emit };
+}
+
+async function setup() {
+  const { bridge, emit } = makeBridge();
+  const engine = new NativeAudioEngine(bridge as unknown as NativeBridge, makeFetch());
+  await engine.start('shared', null);
+  await engine.loadKit('a');
+  return { engine, bridge, emit };
+}
+
+/** The sample id the engine loaded for a kit-relative path. */
+function idOf(bridge: ReturnType<typeof makeBridge>['bridge'], file: string): number {
+  const call = (bridge.load.mock.calls as unknown as [number, string][]).find(([, url]) => url.endsWith(file));
+  if (!call) throw new Error(`not loaded: ${file}`);
+  return call[0];
+}
+
+describe('NativeAudioEngine', () => {
+  it('opens the device and resends the master volume after open', async () => {
+    const { bridge } = makeBridge();
+    const engine = new NativeAudioEngine(bridge as unknown as NativeBridge, makeFetch());
+    engine.setMasterVolume(0.4);
+    expect(engine.outputLatencyMs()).toBeNull();
+    await engine.start('exclusive', 'Headphones (B)');
+    expect(bridge.open).toHaveBeenCalledWith('exclusive', 'Headphones (B)');
+    expect(bridge.master).toHaveBeenLastCalledWith(0.4);
+    expect(engine.activeMode()).toBe('exclusive');
+  });
+
+  it('reports output latency as the engine buffer plus 3 ms', async () => {
+    const { engine } = await setup();
+    expect(engine.outputLatencyMs()).toBe(23);
+  });
+
+  it('frees old samples, then loads each one through a kit:// URL with progress', async () => {
+    const { bridge } = makeBridge();
+    const engine = new NativeAudioEngine(bridge as unknown as NativeBridge, makeFetch());
+    await engine.start('shared', null);
+    const progress: [number, number][] = [];
+    await engine.loadKit('a', (p) => progress.push([p.loaded, p.total]));
+    expect(bridge.unloadAll).toHaveBeenCalledTimes(1);
+    expect(bridge.unloadAll.mock.invocationCallOrder[0]).toBeLessThan(bridge.load.mock.invocationCallOrder[0]);
+    const urls = (bridge.load.mock.calls as unknown as [number, string][]).map(([id, url]) => [id, url]);
+    expect(urls).toEqual([
+      [0, 'kit://a/sfz%20dir/snare/1.wav'],
+      [1, 'kit://a/sfz%20dir/snare/3%20b.wav'],
+      [2, 'kit://a/sfz%20dir/hat/open.wav'],
+      [3, 'kit://a/sfz%20dir/hat/closed.wav'],
+    ]);
+    expect(progress).toEqual([[1, 4], [2, 4], [3, 4], [4, 4]]);
+    expect(engine.currentKitId()).toBe('a');
+    expect(engine.currentCredits()).toBe('credits a');
+  });
+
+  it('play sends the sample id and the gain (velocity, SFZ volume, piece volume)', async () => {
+    const { engine, bridge } = await setup();
+    engine.setPieceVolume('snare', 0.5);
+    engine.play({ piece: 'snare', zone: 'rim' }, 100);
+    expect(bridge.play).toHaveBeenCalledTimes(1);
+    const [id, gain, group] = bridge.play.mock.calls[0];
+    expect(id).toBe(idOf(bridge, '3%20b.wav'));
+    expect(gain).toBeCloseTo(velocityToGain(100) * Math.pow(10, -6 / 20) * 0.5, 6);
+    expect(group).toBe(-1);
+  });
+
+  it('falls back to the head sound and ignores unmapped pieces', async () => {
+    const { engine, bridge } = await setup();
+    engine.play({ piece: 'snare', zone: 'edge' }, 90);
+    expect(bridge.play.mock.calls[0][0]).toBe(idOf(bridge, 'snare/1.wav'));
+    engine.play({ piece: 'kick', zone: 'head' }, 90);
+    expect(bridge.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('chokes the open hi-hat when the closed hi-hat plays', async () => {
+    const { engine, bridge } = await setup();
+    engine.play({ piece: 'hihat-open', zone: 'head' }, 100);
+    // The open hat is group 2 itself (chokes nothing here); its voices are choked by group 1.
+    expect(bridge.choke).toHaveBeenLastCalledWith(2, 30);
+    expect(bridge.play.mock.calls[0][2]).toBe(1);
+    engine.play({ piece: 'hihat-closed', zone: 'head' }, 100);
+    expect(bridge.choke).toHaveBeenLastCalledWith(1, 30);
+    expect(bridge.choke.mock.invocationCallOrder[1]).toBeLessThan(bridge.play.mock.invocationCallOrder[1]);
+    expect(bridge.play.mock.calls[1][2]).toBe(-1);
+  });
+
+  it('gives each sound its own stable voice key so the engine caps voices per sound', async () => {
+    const { engine, bridge } = await setup();
+    for (let i = 0; i < 10; i++) engine.play({ piece: 'snare', zone: 'head' }, 100);
+    engine.play({ piece: 'snare', zone: 'rim' }, 100);
+    const keys = bridge.play.mock.calls.map((c) => c[3]);
+    expect(new Set(keys.slice(0, 10)).size).toBe(1);
+    expect(keys[10]).not.toBe(keys[0]);
+    for (const k of keys) expect(Number.isInteger(k)).toBe(true);
+  });
+
+  it('clamps volumes and sends the master to the engine', async () => {
+    const { engine, bridge } = await setup();
+    engine.setMasterVolume(2);
+    expect(bridge.master).toHaveBeenLastCalledWith(1);
+    engine.setPieceVolume('snare', -1);
+    engine.play({ piece: 'snare', zone: 'head' }, 127);
+    expect(bridge.play.mock.calls[0][1]).toBe(0);
+  });
+
+  it('does not play before a kit is loaded or while a new kit loads', async () => {
+    const { bridge } = makeBridge();
+    const engine = new NativeAudioEngine(bridge as unknown as NativeBridge, makeFetch());
+    await engine.start('shared', null);
+    engine.play({ piece: 'snare', zone: 'head' }, 100);
+    expect(bridge.play).not.toHaveBeenCalled();
+    await engine.loadKit('a');
+    let release!: () => void;
+    bridge.load.mockImplementationOnce(() => new Promise<number>((r) => (release = () => r(1))));
+    const second = engine.loadKit('a');
+    await new Promise((r) => setTimeout(r, 0));
+    engine.play({ piece: 'snare', zone: 'head' }, 100);
+    expect(bridge.play).not.toHaveBeenCalled();
+    release();
+    await second;
+    engine.play({ piece: 'snare', zone: 'head' }, 100);
+    expect(bridge.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('a newer kit load supersedes an older one', async () => {
+    const { bridge } = makeBridge();
+    const engine = new NativeAudioEngine(bridge as unknown as NativeBridge, makeFetch());
+    await engine.start('shared', null);
+    const first = engine.loadKit('a');
+    const second = engine.loadKit('a');
+    await expect(first).rejects.toThrow('Kit load superseded');
+    await second;
+    expect(engine.currentKitId()).toBe('a');
+  });
+
+  it('a failed sample load fails the kit load with the sample name', async () => {
+    const { bridge } = makeBridge();
+    bridge.load.mockImplementation(async (_id: number, url: string) => {
+      if (url.includes('closed')) throw new Error('load: cannot decode: x');
+      return 1;
+    });
+    const engine = new NativeAudioEngine(bridge as unknown as NativeBridge, makeFetch());
+    await engine.start('shared', null);
+    await expect(engine.loadKit('a')).rejects.toThrow('Failed to load sample hat/closed.wav: load: cannot decode: x');
+    expect(engine.currentKitId()).toBeNull();
+  });
+
+  it('lists the native devices by name and reopens the same mode on a device change', async () => {
+    const { engine, bridge } = await setup();
+    await expect(engine.listOutputDevices()).resolves.toEqual([
+      { id: 'Speakers (A)', label: 'Speakers (A)' },
+      { id: 'Headphones (B)', label: 'Headphones (B)' },
+    ]);
+    await engine.setOutputDevice('Headphones (B)');
+    expect(bridge.open).toHaveBeenLastCalledWith('shared', 'Headphones (B)');
+    await engine.setOutputDevice('default');
+    expect(bridge.open).toHaveBeenLastCalledWith('shared', null);
+  });
+
+  it('when the new device fails, goes back to the default device and rejects', async () => {
+    const { engine, bridge } = await setup();
+    bridge.open.mockRejectedValueOnce(new NativeEngineError('open-failed', 'busy'));
+    await expect(engine.setOutputDevice('Headphones (B)')).rejects.toThrow('busy');
+    expect(bridge.open).toHaveBeenLastCalledWith('shared', null);
+  });
+
+  describe('device events', () => {
+    afterEach(() => jest.useRealTimers());
+
+    it('stopped then started within 1500 ms (default device changed) is not a failure', async () => {
+      const { engine, bridge, emit } = await setup();
+      jest.useFakeTimers();
+      const failures: string[] = [];
+      engine.onFailure((f) => failures.push(f));
+      engine.setMasterVolume(0.6);
+      bridge.master.mockClear();
+      emit({ type: 'stopped' });
+      emit({ type: 'rerouted' });
+      jest.advanceTimersByTime(1000);
+      emit({ type: 'started' });
+      expect(bridge.master).toHaveBeenCalledWith(0.6); // a master sent while down was dropped
+      jest.advanceTimersByTime(5000);
+      expect(failures).toEqual([]);
+      jest.useRealTimers();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(bridge.stats).toHaveBeenCalled();
+      expect(engine.outputLatencyMs()).toBe(13);
+      engine.play({ piece: 'snare', zone: 'head' }, 100);
+      expect(bridge.play).toHaveBeenCalledTimes(1);
+    });
+
+    it('stopped with no started within 1500 ms is a lost device', async () => {
+      const { engine, emit } = await setup();
+      jest.useFakeTimers();
+      const failures: string[] = [];
+      engine.onFailure((f) => failures.push(f));
+      emit({ type: 'stopped' });
+      jest.advanceTimersByTime(1499);
+      expect(failures).toEqual([]);
+      jest.advanceTimersByTime(1);
+      expect(failures).toEqual(['stopped']);
+      expect(engine.outputLatencyMs()).toBeNull();
+    });
+
+    it('re-sends the master volume on every started', async () => {
+      const { engine, bridge, emit } = await setup();
+      engine.setMasterVolume(0.3);
+      bridge.master.mockClear();
+      emit({ type: 'started' });
+      emit({ type: 'started' });
+      expect(bridge.master.mock.calls).toEqual([[0.3], [0.3]]);
+    });
+
+    it('reports an unexpected exit as a crash right away', async () => {
+      const { engine, emit } = await setup();
+      jest.useFakeTimers();
+      const failures: string[] = [];
+      engine.onFailure((f) => failures.push(f));
+      emit({ type: 'stopped' });
+      emit({ type: 'exit', code: 1, expected: false });
+      expect(failures).toEqual(['crashed']);
+      jest.advanceTimersByTime(5000);
+      expect(failures).toEqual(['crashed']); // the pending stopped check is cancelled
+      expect(engine.outputLatencyMs()).toBeNull();
+    });
+
+    it('a stop pending when the engine is released never fires', async () => {
+      const { engine, emit } = await setup();
+      jest.useFakeTimers();
+      const failures: string[] = [];
+      engine.onFailure((f) => failures.push(f));
+      emit({ type: 'stopped' });
+      const released = engine.release();
+      jest.advanceTimersByTime(5000);
+      await released;
+      expect(failures).toEqual([]);
+    });
+  });
+
+  it('refreshes the output latency from stats after the device is rerouted', async () => {
+    const { engine, bridge, emit } = await setup();
+    emit({ type: 'rerouted' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(bridge.stats).toHaveBeenCalled();
+    expect(engine.outputLatencyMs()).toBe(13);
+  });
+
+  it('release shuts the sidecar down, drops the kit and ignores the expected exit', async () => {
+    const { engine, bridge, emit } = await setup();
+    const failures: string[] = [];
+    engine.onFailure((f) => failures.push(f));
+    await engine.release();
+    expect(bridge.shutdown).toHaveBeenCalled();
+    emit({ type: 'exit', code: 0, expected: true });
+    expect(failures).toEqual([]);
+    expect(engine.currentKitId()).toBeNull();
+    engine.play({ piece: 'snare', zone: 'head' }, 100);
+    expect(bridge.play).not.toHaveBeenCalled();
+  });
+});
+
+describe('createIpcBridge', () => {
+  it('unwraps ok results and turns failures into NativeEngineError with a failure kind', async () => {
+    const api = {
+      available: jest.fn(async () => true),
+      devices: jest.fn(async () => ({ ok: true, value: [] })),
+      open: jest.fn(async () => ({ ok: false, code: 'failed', error: 'open exclusive failed: busy' })),
+      load: jest.fn(async () => ({ ok: false, code: 'missing', error: 'not built' })),
+      unloadAll: jest.fn(async () => ({ ok: false, code: 'timeout', error: 't' })),
+      shutdown: jest.fn(async () => ({ ok: true, value: undefined })),
+      stats: jest.fn(async () => ({ ok: true, value: { bufferMs: 5 } })),
+      play: jest.fn(),
+      choke: jest.fn(),
+      master: jest.fn(),
+      onEvent: jest.fn(() => () => {}),
+    };
+    const bridge = createIpcBridge(api as unknown as NativeIpcApi);
+    await expect(bridge.devices()).resolves.toEqual([]);
+    await expect(bridge.open('exclusive', null)).rejects.toMatchObject({ failure: 'open-failed', message: 'open exclusive failed: busy' });
+    await expect(bridge.load(0, 'kit://a/x.wav')).rejects.toMatchObject({ failure: 'missing' });
+    await expect(bridge.unloadAll()).rejects.toMatchObject({ failure: 'crashed' });
+    bridge.play(1, 0, -1, 2);
+    expect(api.play).toHaveBeenCalledWith(1, 0, -1, 2);
+  });
+});

@@ -1,3 +1,4 @@
+import * as fs from 'fs';
 import type { ForgeConfig } from '@electron-forge/shared-types';
 import { MakerSquirrel } from '@electron-forge/maker-squirrel';
 import { MakerZIP } from '@electron-forge/maker-zip';
@@ -11,9 +12,15 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { mainConfig } from './webpack.main.config';
 import { rendererConfig } from './webpack.renderer.config';
 
+// The native audio engine is built on demand (npm run build:engine) and git-ignored; ship it when
+// present (main finds it in process.resourcesPath), otherwise package without it.
+const NATIVE_ENGINE = 'native/bin/drum-engine.exe';
+const extraResource = fs.existsSync(NATIVE_ENGINE) ? [NATIVE_ENGINE] : [];
+
 const config: ForgeConfig = {
   packagerConfig: {
     asar: true,
+    extraResource,
     name: 'DrumCompanion',
     // Forge picks icon.ico on Windows and icon.png elsewhere (scripts/make-icon.py draws them).
     icon: 'assets/icon',

@@ -1,0 +1,126 @@
+import { NativeEngineError } from '../native-audio-engine';
+import {
+  AudioEngineMode,
+  activateMode,
+  fallbackFor,
+  isAudioEngineMode,
+  matchDeviceByLabel,
+  translateDeviceId,
+} from '../engine-switch';
+
+describe('isAudioEngineMode', () => {
+  it('accepts only the three modes', () => {
+    expect(['standard', 'low', 'ultra'].every(isAudioEngineMode)).toBe(true);
+    for (const bad of ['', 'Low', 'exclusive', null, 3, {}]) expect(isAudioEngineMode(bad)).toBe(false);
+  });
+});
+
+describe('fallbackFor', () => {
+  it('Ultra low drops to Low latency when exclusive is refused or the device stops', () => {
+    expect(fallbackFor('ultra', 'open-failed')).toBe('low');
+    expect(fallbackFor('ultra', 'stopped')).toBe('low');
+  });
+  it('a missing or crashed engine goes straight to Standard (no restart until re-selected)', () => {
+    expect(fallbackFor('ultra', 'missing')).toBe('standard');
+    expect(fallbackFor('ultra', 'crashed')).toBe('standard');
+    expect(fallbackFor('low', 'crashed')).toBe('standard');
+  });
+  it('Low latency falls back to Standard', () => {
+    expect(fallbackFor('low', 'open-failed')).toBe('standard');
+    expect(fallbackFor('low', 'stopped')).toBe('standard');
+  });
+});
+
+describe('activateMode', () => {
+  const run = async (requested: AudioEngineMode, fails: Partial<Record<AudioEngineMode, NativeEngineError>>) => {
+    const tried: AudioEngineMode[] = [];
+    const result = await activateMode(requested, async (mode) => {
+      tried.push(mode);
+      const err = fails[mode];
+      if (err) throw err;
+    });
+    return { tried, result };
+  };
+
+  it('returns the requested mode when it starts', async () => {
+    const { tried, result } = await run('ultra', {});
+    expect(tried).toEqual(['ultra']);
+    expect(result).toEqual({ mode: 'ultra', reason: null });
+  });
+
+  it('Ultra low refused → Low latency, with the reason', async () => {
+    const { tried, result } = await run('ultra', { ultra: new NativeEngineError('open-failed', 'open exclusive failed: Device busy') });
+    expect(tried).toEqual(['ultra', 'low']);
+    expect(result.mode).toBe('low');
+    expect(result.reason).toBe('Ultra low could not take over the device (open exclusive failed: Device busy). Using Low latency.');
+  });
+
+  it('Ultra low and Low latency both fail → Standard', async () => {
+    const { tried, result } = await run('ultra', {
+      ultra: new NativeEngineError('open-failed', 'a'),
+      low: new NativeEngineError('open-failed', 'b'),
+    });
+    expect(tried).toEqual(['ultra', 'low', 'standard']);
+    expect(result.mode).toBe('standard');
+    expect(result.reason).toBe('Low latency could not open the device (b). Using Standard.');
+  });
+
+  it('a missing engine goes straight to Standard and says how to build it', async () => {
+    const { tried, result } = await run('low', { low: new NativeEngineError('missing', 'x') });
+    expect(tried).toEqual(['low', 'standard']);
+    expect(result).toEqual({ mode: 'standard', reason: 'Native engine not built (npm run build:engine). Using Standard.' });
+  });
+
+  it('a crash goes to Standard', async () => {
+    const { result } = await run('ultra', { ultra: new NativeEngineError('crashed', 'exited') });
+    expect(result).toEqual({ mode: 'standard', reason: 'The native engine stopped unexpectedly. Using Standard; pick the mode again to retry.' });
+  });
+
+  it('an unknown error from a native mode is treated as an open failure', async () => {
+    const tried: AudioEngineMode[] = [];
+    const result = await activateMode('low', async (mode) => {
+      tried.push(mode);
+      if (mode === 'low') throw new Error('weird');
+    });
+    expect(tried).toEqual(['low', 'standard']);
+    expect(result.reason).toBe('Low latency could not open the device (weird). Using Standard.');
+  });
+
+  it('rethrows when Standard itself fails', async () => {
+    await expect(activateMode('standard', async () => Promise.reject(new Error('no audio')))).rejects.toThrow('no audio');
+  });
+});
+
+describe('matchDeviceByLabel', () => {
+  const devices = [
+    { id: 'abc123', label: 'Speakers (HECATE G1500 BAR)' },
+    { id: 'def456', label: 'Headphones (USB Advanced Audio Device)' },
+  ];
+  it('finds the same device by its name across engines', () => {
+    expect(matchDeviceByLabel(devices, 'Speakers (HECATE G1500 BAR)')).toBe('abc123');
+    expect(matchDeviceByLabel(devices, 'headphones (usb advanced audio device)')).toBe('def456');
+  });
+  it('returns null for the default or an unknown device', () => {
+    expect(matchDeviceByLabel(devices, null)).toBeNull();
+    expect(matchDeviceByLabel(devices, 'Nope')).toBeNull();
+  });
+});
+
+describe('translateDeviceId', () => {
+  const web = [
+    { id: 'abc123', label: 'Speakers (HECATE G1500 BAR)' },
+    { id: 'def456', label: 'Headphones (USB)' },
+  ];
+  it('Standard → native: the Chromium id becomes the device name', () => {
+    expect(translateDeviceId('abc123', 'native', web)).toBe('Speakers (HECATE G1500 BAR)');
+  });
+  it('native → Standard: the name becomes the Chromium id', () => {
+    expect(translateDeviceId('Headphones (USB)', 'web', web)).toBe('def456');
+  });
+  it('keeps ids that already fit the target, and saved devices that are not connected', () => {
+    expect(translateDeviceId('abc123', 'web', web)).toBe('abc123');
+    expect(translateDeviceId('Speakers (Other)', 'native', web)).toBe('Speakers (Other)');
+    expect(translateDeviceId('gone-id', 'web', web)).toBe('gone-id');
+    expect(translateDeviceId(null, 'native', web)).toBeNull();
+  });
+});

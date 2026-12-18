@@ -2,6 +2,8 @@ import { app, BrowserWindow, ipcMain, net, protocol } from 'electron';
 import Store from 'electron-store';
 import { isPermissionCheckAllowed } from './permissions';
 import { devRootFor, handleKitRequest, kitsRootFor, listKitsIn } from './kit-protocol';
+import { NativeAudioSidecar, engineExePathFor } from './native-audio';
+import { registerNativeAudioIpc } from './native-audio-ipc';
 
 declare const MAIN_WINDOW_WEBPACK_ENTRY: string;
 declare const MAIN_WINDOW_PRELOAD_WEBPACK_ENTRY: string;
@@ -20,8 +22,15 @@ protocol.registerSchemesAsPrivileged([
 const getKitsRoot = (): string =>
   kitsRootFor(app.isPackaged, devRootFor(app.getAppPath()), app.getPath('userData'));
 
+// Native low-latency audio sidecar: spawned on first use, killed on quit.
+const nativeAudio = new NativeAudioSidecar({
+  exePath: engineExePathFor(app.isPackaged, devRootFor(app.getAppPath()), process.resourcesPath),
+});
+let mainWindow: BrowserWindow | null = null;
+registerNativeAudioIpc(ipcMain, nativeAudio, getKitsRoot, () => mainWindow?.webContents ?? null);
+
 const createWindow = (): void => {
-  const mainWindow = new BrowserWindow({
+  const win = new BrowserWindow({
     width: 1200,
     height: 800,
     minWidth: 900,
@@ -35,8 +44,10 @@ const createWindow = (): void => {
     },
   });
 
+  mainWindow = win;
+
   // Grant MIDI permissions automatically
-  mainWindow.webContents.session.setPermissionRequestHandler(
+  win.webContents.session.setPermissionRequestHandler(
     (_webContents, permission, callback) => {
       if (permission === 'midi' || permission === 'midiSysex') {
         callback(true);
@@ -46,12 +57,15 @@ const createWindow = (): void => {
     }
   );
 
-  mainWindow.webContents.session.setPermissionCheckHandler(
+  win.webContents.session.setPermissionCheckHandler(
     (webContents, permission, requestingOrigin) =>
       isPermissionCheckAllowed(permission, requestingOrigin, webContents?.getURL() ?? '')
   );
 
-  mainWindow.loadURL(MAIN_WINDOW_WEBPACK_ENTRY);
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null;
+  });
+  win.loadURL(MAIN_WINDOW_WEBPACK_ENTRY);
 };
 
 // Settings IPC handlers
@@ -71,6 +85,8 @@ app.on('ready', () => {
   );
   createWindow();
 });
+
+app.on('will-quit', () => nativeAudio.dispose());
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

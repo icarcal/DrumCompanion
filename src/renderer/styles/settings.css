@@ -378,7 +378,8 @@
   color: #eef2f4;
 }
 
-.output-hint {
+.output-hint,
+.engine-note {
   margin: -2px 0 0;
   font-size: 12px;
   line-height: 1.45;
@@ -388,5 +389,38 @@
 .output-missing {
   margin: -4px 0 0;
   font-size: 12px;
+  color: var(--warn, #f4b05a);
+}
+
+/* --- Audio engine switch (segmented, same look as the customizer's .kc-seg) --- */
+
+.engine-seg {
+  flex-wrap: nowrap;
+}
+
+.engine-seg .kc-seg-btn {
+  flex: 1 1 0;
+  white-space: nowrap;
+}
+
+.engine-seg .kc-seg-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent-soft, rgba(244, 176, 90, 0.2));
+}
+
+.engine-seg .kc-seg-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.engine-seg .kc-seg-btn:disabled:not(.on):hover {
+  color: var(--text-muted, #9fb0bb);
+}
+
+.engine-missing,
+.engine-reason {
+  margin: -4px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
   color: var(--warn, #f4b05a);
 }

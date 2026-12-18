@@ -2,14 +2,17 @@ import type { LoadProgress, OutputDevice } from '../audio/audio-engine';
 import { DRUM_PIECES } from '../drums/drum-map';
 import type { DrumPieceId } from '../drums/drum-types';
 import type { KitInfo } from '../../main/kit-protocol';
+import { AUDIO_ENGINE_LABELS, AUDIO_ENGINE_MODES, AudioEngineMode, isAudioEngineMode } from '../audio/engine-switch';
 
 export interface SoundSettingsValues {
   kitId: string | null;
   master: number;
   pieces: Partial<Record<DrumPieceId, number>>;
   hihatThreshold: number;
-  /** Output device id; null is the system default. */
+  /** Output device id for the current engine (the device name in the native modes); null is the system default. */
   outputDeviceId: string | null;
+  /** The audio engine the user picked (the active one may differ after a fallback). */
+  audioEngine: AudioEngineMode;
 }
 
 export const DEFAULT_SOUND_SETTINGS: SoundSettingsValues = {
@@ -18,6 +21,39 @@ export const DEFAULT_SOUND_SETTINGS: SoundSettingsValues = {
   pieces: {},
   hihatThreshold: 64,
   outputDeviceId: null,
+  audioEngine: 'standard',
+};
+
+const clamp01 = (v: unknown, fallback: number): number =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback;
+
+/** Validates stored sound settings field by field; anything unreadable gets the default. */
+export function parseSoundSettings(data: unknown): SoundSettingsValues {
+  const values: SoundSettingsValues = { ...DEFAULT_SOUND_SETTINGS, pieces: {} };
+  if (!data || typeof data !== 'object') return values;
+  const d = data as Record<string, unknown>;
+  if (typeof d.kitId === 'string') values.kitId = d.kitId;
+  if (typeof d.outputDeviceId === 'string' && d.outputDeviceId !== '' && d.outputDeviceId !== 'default') {
+    values.outputDeviceId = d.outputDeviceId;
+  }
+  if (isAudioEngineMode(d.audioEngine)) values.audioEngine = d.audioEngine;
+  values.master = clamp01(d.master, values.master);
+  if (typeof d.hihatThreshold === 'number' && Number.isFinite(d.hihatThreshold)) {
+    values.hihatThreshold = Math.min(127, Math.max(0, Math.round(d.hihatThreshold)));
+  }
+  if (d.pieces && typeof d.pieces === 'object') {
+    const pieces = d.pieces as Record<string, unknown>;
+    for (const { id } of DRUM_PIECES) {
+      if (typeof pieces[id] === 'number') values.pieces[id] = clamp01(pieces[id], 1);
+    }
+  }
+  return values;
+}
+
+const ENGINE_NOTES: Record<AudioEngineMode, string> = {
+  standard: 'Built-in browser audio. Works with every output.',
+  low: 'Other apps keep playing.',
+  ultra: 'Takes over the output device: other sound on it (YouTube, Spotify) is muted while this is on.',
 };
 
 /** Kit picker, volumes, hi-hat threshold, load status, credits and the pad-setup button. */
@@ -32,6 +68,15 @@ export class SoundSettings {
   private readonly onDeviceChange = (): void => void this.refreshDevices();
   private devices: OutputDevice[] = [];
   private readonly creditsEl = SoundSettings.status('sound-credits');
+  private readonly engineButtons = new Map<AudioEngineMode, HTMLButtonElement>();
+  private readonly engineNoteEl = document.createElement('p');
+  private readonly engineMissingEl = SoundSettings.status('engine-missing');
+  private readonly engineReasonEl = SoundSettings.status('engine-reason');
+  private engineSelectCb: ((mode: AudioEngineMode) => void) | null = null;
+  /** The mode actually running (differs from values.audioEngine after a fallback). */
+  private activeEngine: AudioEngineMode;
+  private nativeAvailable = true;
+  private engineBusy = false;
 
   constructor(
     private readonly container: HTMLElement,
@@ -40,6 +85,7 @@ export class SoundSettings {
     private readonly listDevices: () => Promise<OutputDevice[]> = async () => [],
   ) {
     this.values = { ...values, pieces: { ...values.pieces } };
+    this.activeEngine = values.audioEngine;
   }
 
   private static status(className: string): HTMLElement {
@@ -77,6 +123,8 @@ export class SoundSettings {
       root.appendChild(this.row('Kit', select));
     }
     root.append(this.loadingEl, this.errorEl);
+
+    root.append(this.engineRow(), this.engineNoteEl, this.engineMissingEl, this.engineReasonEl);
 
     this.outputSelect.className = 'output-select';
     this.outputSelect.addEventListener('change', () => {
@@ -135,7 +183,85 @@ export class SoundSettings {
     this.container.replaceChildren(root);
   }
 
-  private async refreshDevices(): Promise<void> {
+  private engineRow(): HTMLElement {
+    // A div, not a <label>: a label would forward clicks on its text to the first button.
+    const row = document.createElement('div');
+    row.className = 'sound-row engine-row';
+    const text = document.createElement('span');
+    text.textContent = 'Audio engine';
+    const seg = document.createElement('div');
+    seg.className = 'kc-seg engine-seg';
+    seg.setAttribute('role', 'radiogroup');
+    seg.setAttribute('aria-label', 'Audio engine');
+    this.engineButtons.clear();
+    for (const mode of AUDIO_ENGINE_MODES) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'kc-seg-btn engine-btn';
+      button.dataset.mode = mode;
+      button.setAttribute('role', 'radio');
+      button.textContent = AUDIO_ENGINE_LABELS[mode];
+      button.addEventListener('click', () => {
+        if (button.disabled) return;
+        this.values.audioEngine = mode;
+        this.activeEngine = mode;
+        this.updateEngineControl();
+        this.emit();
+        this.engineSelectCb?.(mode);
+      });
+      this.engineButtons.set(mode, button);
+      seg.appendChild(button);
+    }
+    this.engineNoteEl.className = 'engine-note';
+    this.engineMissingEl.textContent = 'Native engine not built (npm run build:engine)';
+    row.append(text, seg);
+    this.updateEngineControl();
+    return row;
+  }
+
+  private updateEngineControl(): void {
+    for (const [mode, button] of this.engineButtons) {
+      const on = mode === this.activeEngine;
+      button.classList.toggle('on', on);
+      button.setAttribute('aria-checked', String(on));
+      button.disabled = this.engineBusy || (mode !== 'standard' && !this.nativeAvailable);
+    }
+    this.engineNoteEl.textContent = ENGINE_NOTES[this.activeEngine];
+    this.engineMissingEl.hidden = this.nativeAvailable;
+  }
+
+  /** Native options are disabled, with a note, when drum-engine.exe is not there. */
+  setNativeAvailable(available: boolean): void {
+    this.nativeAvailable = available;
+    this.updateEngineControl();
+  }
+
+  /** Shows the running mode and, after a fallback, why. */
+  setActiveEngine(mode: AudioEngineMode, reason: string | null): void {
+    this.activeEngine = mode;
+    this.engineReasonEl.hidden = reason === null;
+    this.engineReasonEl.textContent = reason ?? '';
+    this.updateEngineControl();
+  }
+
+  /** Locks the control while an engine switch (and kit reload) runs. */
+  setEngineBusy(busy: boolean): void {
+    this.engineBusy = busy;
+    this.updateEngineControl();
+  }
+
+  /** Called on every click, also on the mode already shown (that retries after a crash). */
+  onEngineSelect(cb: (mode: AudioEngineMode) => void): void {
+    this.engineSelectCb = cb;
+  }
+
+  /** The engine changed and so did device ids: take the new id and reload the list. */
+  async setOutputDeviceId(id: string | null): Promise<void> {
+    this.values.outputDeviceId = id;
+    await this.refreshDevices();
+  }
+
+  async refreshDevices(): Promise<void> {
     try {
       this.devices = await this.listDevices();
     } catch {

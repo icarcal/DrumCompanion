@@ -1,4 +1,4 @@
-import { DEFAULT_SOUND_SETTINGS, SoundSettings, SoundSettingsValues } from '../sound-settings';
+import { DEFAULT_SOUND_SETTINGS, SoundSettings, SoundSettingsValues, parseSoundSettings } from '../sound-settings';
 
 const KITS = [
   { id: 'avl-black-pearl', name: 'AVL Black Pearl', credits: 'AVL credits' },
@@ -26,7 +26,14 @@ afterEach(() => {
 
 describe('SoundSettings', () => {
   it('has the default values', () => {
-    expect(DEFAULT_SOUND_SETTINGS).toEqual({ kitId: null, master: 0.8, pieces: {}, hihatThreshold: 64, outputDeviceId: null });
+    expect(DEFAULT_SOUND_SETTINGS).toEqual({
+      kitId: null,
+      master: 0.8,
+      pieces: {},
+      hihatThreshold: 64,
+      outputDeviceId: null,
+      audioEngine: 'standard',
+    });
   });
 
   it('lists kits in picker', () => {
@@ -207,5 +214,133 @@ describe('SoundSettings output device', () => {
     settings.render();
     await flush();
     expect(container.querySelectorAll('select.output-select option')).toHaveLength(1);
+  });
+});
+
+describe('parseSoundSettings', () => {
+  it('returns defaults for missing or malformed data', () => {
+    expect(parseSoundSettings(undefined)).toEqual(DEFAULT_SOUND_SETTINGS);
+    expect(parseSoundSettings('x')).toEqual(DEFAULT_SOUND_SETTINGS);
+  });
+
+  it('keeps a valid audio engine mode and rejects anything else', () => {
+    expect(parseSoundSettings({ audioEngine: 'ultra' }).audioEngine).toBe('ultra');
+    expect(parseSoundSettings({ audioEngine: 'low' }).audioEngine).toBe('low');
+    expect(parseSoundSettings({ audioEngine: 'exclusive' }).audioEngine).toBe('standard');
+    expect(parseSoundSettings({ audioEngine: 3 }).audioEngine).toBe('standard');
+  });
+
+  it('validates the other fields as before', () => {
+    const v = parseSoundSettings({
+      kitId: 'k',
+      master: 7,
+      hihatThreshold: 300.4,
+      outputDeviceId: 'default',
+      pieces: { snare: 0.5, kick: 'x', bogus: 1 },
+    });
+    expect(v).toEqual({ ...DEFAULT_SOUND_SETTINGS, kitId: 'k', master: 1, hihatThreshold: 127, pieces: { snare: 0.5 } });
+    expect(parseSoundSettings({ outputDeviceId: 'Speakers (A)' }).outputDeviceId).toBe('Speakers (A)');
+  });
+});
+
+describe('SoundSettings audio engine control', () => {
+  function setupEngine(values: Partial<SoundSettingsValues> = {}) {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const settings = new SoundSettings(container, KITS, { ...DEFAULT_SOUND_SETTINGS, pieces: {}, ...values });
+    settings.render();
+    const onChange = jest.fn();
+    const onSelect = jest.fn();
+    settings.onChange(onChange);
+    settings.onEngineSelect(onSelect);
+    const buttons = () => Array.from(container.querySelectorAll<HTMLButtonElement>('.engine-seg button'));
+    const button = (mode: string) => buttons().find((b) => b.dataset.mode === mode)!;
+    const note = () => container.querySelector<HTMLElement>('.engine-note')!;
+    return { container, settings, onChange, onSelect, buttons, button, note };
+  }
+
+  it('sits above the output device with Standard, Low latency and Ultra low', () => {
+    const { container, buttons } = setupEngine();
+    expect(buttons().map((b) => [b.dataset.mode, b.textContent])).toEqual([
+      ['standard', 'Standard'],
+      ['low', 'Low latency'],
+      ['ultra', 'Ultra low'],
+    ]);
+    const rows = Array.from(container.querySelectorAll('.sound-row')).map((r) => r.firstElementChild!.textContent);
+    expect(rows.indexOf('Audio engine')).toBe(rows.indexOf('Output device') - 1);
+    expect(container.querySelector('.engine-seg')!.getAttribute('role')).toBe('radiogroup');
+  });
+
+  it('marks the saved mode and explains it', () => {
+    const { button, note } = setupEngine({ audioEngine: 'ultra' });
+    expect(button('ultra').classList.contains('on')).toBe(true);
+    expect(button('ultra').getAttribute('aria-checked')).toBe('true');
+    expect(button('standard').classList.contains('on')).toBe(false);
+    expect(note().textContent).toBe('Takes over the output device: other sound on it (YouTube, Spotify) is muted while this is on.');
+  });
+
+  it('clicking a mode emits it, persists it and selects it', () => {
+    const { button, note, onChange, onSelect } = setupEngine();
+    button('low').click();
+    expect(onSelect).toHaveBeenCalledWith('low');
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ audioEngine: 'low' }));
+    expect(button('low').classList.contains('on')).toBe(true);
+    expect(note().textContent).toBe('Other apps keep playing.');
+  });
+
+  it('re-selecting the shown mode still asks for it (retry after a crash)', () => {
+    const { button, onSelect, settings } = setupEngine({ audioEngine: 'ultra' });
+    settings.setActiveEngine('standard', 'The native engine stopped unexpectedly.');
+    button('ultra').click();
+    expect(onSelect).toHaveBeenCalledWith('ultra');
+  });
+
+  it('shows the active mode and the fallback reason', () => {
+    const { container, button, settings } = setupEngine({ audioEngine: 'ultra' });
+    settings.setActiveEngine('low', 'Ultra low could not take over the device (busy). Using Low latency.');
+    expect(button('low').classList.contains('on')).toBe(true);
+    expect(button('ultra').classList.contains('on')).toBe(false);
+    const reason = container.querySelector<HTMLElement>('.engine-reason')!;
+    expect(reason.hidden).toBe(false);
+    expect(reason.textContent).toBe('Ultra low could not take over the device (busy). Using Low latency.');
+    settings.setActiveEngine('low', null);
+    expect(reason.hidden).toBe(true);
+  });
+
+  it('disables the native options when the engine is not built', () => {
+    const { container, button, settings, onSelect } = setupEngine();
+    settings.setNativeAvailable(false);
+    expect(button('low').disabled).toBe(true);
+    expect(button('ultra').disabled).toBe(true);
+    expect(button('standard').disabled).toBe(false);
+    const missing = container.querySelector<HTMLElement>('.engine-missing')!;
+    expect(missing.hidden).toBe(false);
+    expect(missing.textContent).toBe('Native engine not built (npm run build:engine)');
+    button('low').click();
+    expect(onSelect).not.toHaveBeenCalled();
+    settings.setNativeAvailable(true);
+    expect(button('low').disabled).toBe(false);
+    expect(missing.hidden).toBe(true);
+  });
+
+  it('locks the control while a switch is in progress', () => {
+    const { buttons, settings } = setupEngine();
+    settings.setEngineBusy(true);
+    expect(buttons().every((b) => b.disabled)).toBe(true);
+    settings.setEngineBusy(false);
+    expect(buttons().every((b) => !b.disabled)).toBe(true);
+  });
+
+  it('setOutputDeviceId swaps the saved device and refreshes the list', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    let devices = [{ id: 'chromium-1', label: 'Speakers' }];
+    const settings = new SoundSettings(container, KITS, { ...DEFAULT_SOUND_SETTINGS, pieces: {}, outputDeviceId: 'chromium-1' }, async () => devices);
+    settings.render();
+    await new Promise((r) => setTimeout(r, 0));
+    devices = [{ id: 'Speakers', label: 'Speakers' }];
+    await settings.setOutputDeviceId('Speakers');
+    const select = container.querySelector<HTMLSelectElement>('select.output-select')!;
+    expect(select.value).toBe('Speakers');
   });
 });

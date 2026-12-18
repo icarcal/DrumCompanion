@@ -1,0 +1,301 @@
+/** @jest-environment node */
+import { EventEmitter } from 'events';
+import * as path from 'path';
+import {
+  LineSplitter,
+  NativeAudioError,
+  NativeAudioSidecar,
+  NativeEvent,
+  SidecarChild,
+  engineExePathFor,
+  findDeviceIndex,
+  formatGain,
+  parseLine,
+} from '../native-audio';
+
+describe('parseLine', () => {
+  it('surfaces unsolicited device events', () => {
+    expect(parseLine('{"event":"stopped"}')).toEqual({ kind: 'event', event: 'stopped' });
+    expect(parseLine('{"event":"rerouted"}')).toEqual({ kind: 'event', event: 'rerouted' });
+  });
+
+  it('surfaces the re-plug event', () => {
+    expect(parseLine('{"event":"started"}')).toEqual({ kind: 'event', event: 'started' });
+  });
+
+  it('turns fire-and-forget failures into error events, never replies', () => {
+    expect(parseLine('{"event":"error","cmd":"play","error":"play: sample not loaded"}')).toEqual({
+      kind: 'error-event',
+      cmd: 'play',
+      message: 'play: sample not loaded',
+    });
+    expect(parseLine('{"event":"error","cmd":"line","error":"line too long"}')).toEqual({
+      kind: 'error-event',
+      cmd: 'line',
+      message: 'line too long',
+    });
+  });
+
+  it('ignores unknown events instead of treating them as replies', () => {
+    expect(parseLine('{"event":"future-thing"}')).toEqual({ kind: 'invalid', line: '{"event":"future-thing"}' });
+  });
+
+  it('treats other errors and objects as replies', () => {
+    expect(parseLine('{"error":"open exclusive failed: busy"}')).toEqual({
+      kind: 'reply',
+      data: { error: 'open exclusive failed: busy' },
+    });
+    expect(parseLine('{"pong":true}')).toEqual({ kind: 'reply', data: { pong: true } });
+  });
+
+  it('flags lines that are not JSON objects', () => {
+    expect(parseLine('hello')).toEqual({ kind: 'invalid', line: 'hello' });
+    expect(parseLine('[1]')).toEqual({ kind: 'invalid', line: '[1]' });
+    expect(parseLine('')).toEqual({ kind: 'invalid', line: '' });
+  });
+});
+
+describe('LineSplitter', () => {
+  it('joins partial chunks and splits on LF or CRLF', () => {
+    const s = new LineSplitter();
+    expect(s.push('{"a":')).toEqual([]);
+    expect(s.push('1}\r\n{"b":2}\n{"c"')).toEqual(['{"a":1}', '{"b":2}']);
+    expect(s.push(':3}\n\n')).toEqual(['{"c":3}']);
+  });
+});
+
+describe('engineExePathFor', () => {
+  it('uses native/bin in dev and resources when packaged, Windows only', () => {
+    expect(engineExePathFor(false, 'C:/repo', 'C:/app/resources', 'win32')).toBe(
+      path.join('C:/repo', 'native', 'bin', 'drum-engine.exe'),
+    );
+    expect(engineExePathFor(true, 'C:/repo', 'C:/app/resources', 'win32')).toBe(
+      path.join('C:/app/resources', 'drum-engine.exe'),
+    );
+    expect(engineExePathFor(false, '/repo', '/res', 'linux')).toBeNull();
+  });
+});
+
+describe('findDeviceIndex', () => {
+  const list = [
+    { index: 0, name: 'Speakers (USB Advanced Audio Device)', isDefault: false },
+    { index: 1, name: 'Speakers (HECATE G1500 BAR)', isDefault: true },
+  ];
+  it('matches by name, not by position', () => {
+    expect(findDeviceIndex(list, 'Speakers (HECATE G1500 BAR)')).toBe(1);
+    expect(findDeviceIndex(list, 'speakers (hecate g1500 bar)')).toBe(1);
+  });
+  it('returns -1 (system default) for null or an unknown name', () => {
+    expect(findDeviceIndex(list, null)).toBe(-1);
+    expect(findDeviceIndex(list, 'Gone')).toBe(-1);
+  });
+});
+
+describe('formatGain', () => {
+  it('clamps to the engine range and never uses exponent notation', () => {
+    expect(formatGain(0)).toBe('0');
+    expect(formatGain(0.5)).toBe('0.5');
+    expect(formatGain(1e-9)).toBe('0');
+    expect(formatGain(99)).toBe('16');
+    expect(formatGain(-1)).toBe('0');
+    expect(formatGain(NaN)).toBeNull();
+  });
+});
+
+class FakeChild extends EventEmitter {
+  written: string[] = [];
+  stdin = {
+    write: jest.fn((s: string) => {
+      this.written.push(s);
+      return true;
+    }),
+    end: jest.fn(),
+    on: jest.fn(),
+  };
+  stdout = Object.assign(new EventEmitter(), { setEncoding: jest.fn() });
+  stderr = Object.assign(new EventEmitter(), { setEncoding: jest.fn() });
+  kill = jest.fn(() => {
+    this.emit('exit', null);
+    return true;
+  });
+  reply(line: string): void {
+    this.stdout.emit('data', `${line}\n`);
+  }
+}
+
+function setup(exists = true) {
+  const children: FakeChild[] = [];
+  const spawn = jest.fn(() => {
+    const c = new FakeChild();
+    children.push(c);
+    return c as unknown as SidecarChild;
+  });
+  const events: NativeEvent[] = [];
+  const sidecar = new NativeAudioSidecar({
+    exePath: 'C:/x/drum-engine.exe',
+    spawn,
+    exists: () => exists,
+    log: () => {},
+  });
+  sidecar.onEvent((e) => events.push(e));
+  const child = (): FakeChild => children[children.length - 1];
+  return { sidecar, spawn, children, child, events };
+}
+
+const flush = () => new Promise((r) => setImmediate(r));
+
+describe('NativeAudioSidecar', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('spawns lazily on the first request, not on fire-and-forget commands', async () => {
+    const { sidecar, spawn, child } = setup();
+    expect(sidecar.play(0, 0, -1, 1)).toBe(false);
+    expect(spawn).not.toHaveBeenCalled();
+    const p = sidecar.ping();
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(child().written).toEqual(['ping\n']);
+    child().reply('{"pong":true}');
+    await expect(p).resolves.toBe(true);
+  });
+
+  it('keeps one request in flight and answers them in order', async () => {
+    const { sidecar, child } = setup();
+    const a = sidecar.devices();
+    const b = sidecar.unloadAll();
+    expect(child().written).toEqual(['devices\n']);
+    child().reply('{"devices":[{"index":0,"name":"A","isDefault":true}]}');
+    await expect(a).resolves.toEqual([{ index: 0, name: 'A', isDefault: true }]);
+    expect(child().written).toEqual(['devices\n', 'unload-all\n']);
+    child().reply('{"unloaded":3}');
+    await expect(b).resolves.toBe(3);
+  });
+
+  it('skips unsolicited events and error events while a request waits', async () => {
+    const { sidecar, child, events } = setup();
+    const p = sidecar.ping();
+    child().reply('{"event":"rerouted"}');
+    child().reply('{"event":"error","cmd":"play","error":"play: sample not loaded"}');
+    child().reply('{"event":"started"}');
+    child().stdout.emit('data', '{"event":"stop');
+    child().stdout.emit('data', 'ped"}\n{"pong":true}\n');
+    await expect(p).resolves.toBe(true);
+    expect(events).toEqual([{ type: 'rerouted' }, { type: 'started' }, { type: 'stopped' }]);
+  });
+
+  it('rejects with the engine message on an error reply', async () => {
+    const { sidecar, child } = setup();
+    const p = sidecar.load(4, 'C:/k/a.wav');
+    expect(child().written).toEqual(['load 4 C:/k/a.wav\n']);
+    child().reply('{"error":"load: cannot decode: Resource does not exist"}');
+    await expect(p).rejects.toMatchObject({ code: 'failed', message: 'load: cannot decode: Resource does not exist' });
+  });
+
+  it('on timeout rejects, drops the late reply and keeps the next request in sync', async () => {
+    jest.useFakeTimers();
+    const { sidecar, child } = setup();
+    const slow = sidecar.ping();
+    const next = sidecar.stats();
+    jest.advanceTimersByTime(3_001); // ping times out (3 s); stats is now in flight
+    await expect(slow).rejects.toMatchObject({ code: 'timeout' });
+    expect(child().written).toEqual(['ping\n', 'stats\n']);
+    child().reply('{"pong":true}'); // late answer to the timed-out ping
+    child().reply('{"stats":{"open":false}}');
+    await expect(next).resolves.toEqual({ open: false });
+  });
+
+  it('opens the device by name: lists devices, then opens that index', async () => {
+    const { sidecar, child } = setup();
+    const p = sidecar.open('exclusive', 'Speakers (HECATE G1500 BAR)');
+    child().reply(
+      '{"devices":[{"index":0,"name":"Other","isDefault":false},{"index":1,"name":"Speakers (HECATE G1500 BAR)","isDefault":true}]}',
+    );
+    await flush();
+    expect(child().written).toEqual(['devices\n', 'open exclusive 1\n']);
+    child().reply(
+      '{"opened":{"mode":"exclusive","device":"Speakers (HECATE G1500 BAR)","periodFrames":128,"periods":2,"sampleRate":48000,"bufferMs":5.33}}',
+    );
+    await expect(p).resolves.toMatchObject({ mode: 'exclusive', bufferMs: 5.33, periodFrames: 128 });
+  });
+
+  it('opens the default device when the saved name is not connected', async () => {
+    const { sidecar, child } = setup();
+    const p = sidecar.open('shared', 'Unplugged headphones');
+    child().reply('{"devices":[{"index":0,"name":"A","isDefault":true}]}');
+    await flush();
+    expect(child().written[1]).toBe('open shared -1\n');
+    child().reply('{"error":"open shared failed: x"}');
+    await expect(p).rejects.toMatchObject({ code: 'failed' });
+  });
+
+  it('formats and validates the hot-path commands', async () => {
+    const { sidecar, child } = setup();
+    const p = sidecar.ping();
+    child().reply('{"pong":true}');
+    await p;
+    expect(sidecar.play(3, 0.5, -1, 7)).toBe(true);
+    expect(sidecar.play(3, 40, 2, 7)).toBe(true);
+    expect(sidecar.choke(1, 30)).toBe(true);
+    expect(sidecar.master(0.8)).toBe(true);
+    expect(sidecar.play(1.5, 0, -1, 1)).toBe(false);
+    expect(sidecar.play(1, NaN, -1, 1)).toBe(false);
+    expect(sidecar.choke(1, -5)).toBe(false);
+    expect(child().written.slice(1)).toEqual(['play 3 0.5 -1 7\n', 'play 3 16 2 7\n', 'choke 1 30\n', 'master 0.8\n']);
+  });
+
+  it('refuses a load path with a line break', async () => {
+    const { sidecar, spawn } = setup();
+    await expect(sidecar.load(0, 'C:/a\nquit')).rejects.toBeInstanceOf(NativeAudioError);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('reports a missing executable without spawning', async () => {
+    const { sidecar, spawn } = setup(false);
+    expect(sidecar.available()).toBe(false);
+    await expect(sidecar.devices()).rejects.toMatchObject({ code: 'missing' });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('on a crash rejects pending requests, notifies, and respawns only on the next request', async () => {
+    const { sidecar, child, children, events } = setup();
+    const p = sidecar.ping();
+    child().emit('exit', 3);
+    await expect(p).rejects.toMatchObject({ code: 'crashed' });
+    expect(events).toEqual([{ type: 'exit', code: 3, expected: false }]);
+    expect(sidecar.running()).toBe(false);
+    expect(sidecar.master(1)).toBe(false);
+    const q = sidecar.ping();
+    expect(children).toHaveLength(2);
+    child().reply('{"pong":true}');
+    await expect(q).resolves.toBe(true);
+  });
+
+  it('reports a spawn error as a crash', async () => {
+    const { sidecar, child } = setup();
+    const p = sidecar.ping();
+    child().emit('error', new Error('spawn EACCES'));
+    await expect(p).rejects.toMatchObject({ code: 'crashed' });
+  });
+
+  it('shutdown sends quit and marks the exit as expected', async () => {
+    const { sidecar, child, events } = setup();
+    const p0 = sidecar.ping();
+    child().reply('{"pong":true}');
+    await p0;
+    const done = sidecar.shutdown();
+    expect(child().written).toContain('quit\n');
+    child().reply('{"bye":true}');
+    child().emit('exit', 0);
+    await done;
+    expect(events).toEqual([{ type: 'exit', code: 0, expected: true }]);
+  });
+
+  it('dispose ends stdin so the child exits even if the app quits right away', async () => {
+    const { sidecar, child } = setup();
+    const p0 = sidecar.ping();
+    child().reply('{"pong":true}');
+    await p0;
+    sidecar.dispose();
+    expect(child().written).toContain('quit\n');
+    expect(child().stdin.end).toHaveBeenCalled();
+  });
+});
