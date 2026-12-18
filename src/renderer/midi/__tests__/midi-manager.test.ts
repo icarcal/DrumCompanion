@@ -253,6 +253,42 @@ describe('MIDIManager', () => {
     });
   });
 
+  describe('control change', () => {
+    beforeEach(async () => {
+      await manager.initialize();
+      manager.selectDevice('input-1');
+    });
+
+    it('emits control change for 0xB0 messages', () => {
+      const callback = jest.fn();
+      manager.onControlChange(callback);
+
+      mockInput1.simulateMessage([0xB0, 4, 90], 1000);
+
+      expect(callback).toHaveBeenCalledWith(
+        expect.objectContaining({ controller: 4, value: 90, channel: 0 }),
+      );
+    });
+
+    it('reports channel for control change', () => {
+      const callback = jest.fn();
+      manager.onControlChange(callback);
+
+      mockInput1.simulateMessage([0xB9, 4, 10], 1000);
+
+      expect(callback).toHaveBeenCalledWith(expect.objectContaining({ channel: 9 }));
+    });
+
+    it('does not emit notes for control change', () => {
+      const noteCallback = jest.fn();
+      manager.onNote(noteCallback);
+
+      mockInput1.simulateMessage([0xB0, 4, 90], 1000);
+
+      expect(noteCallback).not.toHaveBeenCalled();
+    });
+  });
+
   describe('multiple callbacks', () => {
     it('should support multiple note callbacks', async () => {
       await manager.initialize();

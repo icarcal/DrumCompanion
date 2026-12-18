@@ -13,11 +13,20 @@ export interface MIDINoteEvent {
   timestamp: number;
 }
 
+export interface MIDIControlEvent {
+  controller: number;
+  value: number;
+  channel: number;
+  timestamp: number;
+}
+
 export interface MIDIStateChangeEvent {
   device: MIDIDeviceInfo;
   type: 'connected' | 'disconnected';
 }
 
 export type NoteCallback = (event: MIDINoteEvent) => void;
+
+export type ControlCallback = (event: MIDIControlEvent) => void;
 
 export type StateChangeCallback = (event: MIDIStateChangeEvent) => void;

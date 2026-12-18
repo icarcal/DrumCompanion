@@ -1,4 +1,6 @@
 import {
+  ControlCallback,
+  MIDIControlEvent,
   MIDIDeviceInfo,
   MIDINoteEvent,
   MIDIStateChangeEvent,
@@ -8,11 +10,13 @@ import {
 
 const NOTE_ON = 0x90;
 const NOTE_OFF = 0x80;
+const CONTROL_CHANGE = 0xb0;
 
 export class MIDIManager {
   private access: MIDIAccess | null = null;
   private selectedInput: MIDIInput | null = null;
   private noteCallbacks: NoteCallback[] = [];
+  private controlCallbacks: ControlCallback[] = [];
   private stateChangeCallbacks: StateChangeCallback[] = [];
   private boundOnMessage: ((e: MIDIMessageEvent) => void) | null = null;
   private boundOnStateChange: ((e: MIDIConnectionEvent) => void) | null = null;
@@ -60,6 +64,10 @@ export class MIDIManager {
     this.noteCallbacks.push(callback);
   }
 
+  onControlChange(callback: ControlCallback): void {
+    this.controlCallbacks.push(callback);
+  }
+
   onStateChange(callback: StateChangeCallback): void {
     this.stateChangeCallbacks.push(callback);
   }
@@ -72,6 +80,7 @@ export class MIDIManager {
     }
 
     this.noteCallbacks = [];
+    this.controlCallbacks = [];
     this.stateChangeCallbacks = [];
     this.access = null;
     this.boundOnStateChange = null;
@@ -94,6 +103,19 @@ export class MIDIManager {
     const channel = statusByte & 0x0f;
     const note = data[1];
     const velocity = data[2];
+
+    if (highNibble === CONTROL_CHANGE) {
+      const controlEvent: MIDIControlEvent = {
+        controller: data[1],
+        value: data[2],
+        channel,
+        timestamp: e.timeStamp,
+      };
+      for (const cb of this.controlCallbacks) {
+        cb(controlEvent);
+      }
+      return;
+    }
 
     let type: 'noteon' | 'noteoff';
 
