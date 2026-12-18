@@ -3,7 +3,6 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { DrumPieceId } from '../drums/drum-types';
 import { createMaterials, tuneEnv, type KitMaterials } from './materials';
@@ -71,7 +70,8 @@ export class StageScene {
     this.envTarget = this.pmrem.fromScene(room, 0.04);
     room.dispose();
     scene.environment = this.envTarget.texture;
-    scene.environmentIntensity = 0.6;
+    // Retuned for three 0.187 + RoomEnvironment only (mockup: 0.6 with an HDRI on r160).
+    scene.environmentIntensity = 0.35;
 
     camera.position.set(0, 2.0, 6.6);
     const controls = new OrbitControls(camera, canvas);
@@ -98,7 +98,7 @@ export class StageScene {
     const composer = new EffectComposer(renderer);
     this.composer = composer;
     composer.addPass(new RenderPass(scene, camera));
-    composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.08, 0.3, 0.99));
+    // No bloom: on three 0.187 even strength 0.03 haloed the heads and chrome and put a red blob on the ride.
     composer.addPass(new OutputPass());
 
     this.observer = new ResizeObserver(() => this.resize());
@@ -175,22 +175,23 @@ export class StageScene {
   private addLights(): void {
     const { scene } = this;
     scene.add(new THREE.HemisphereLight(0x8a90b0, 0x120a06, 0.15));
-    const key = new THREE.SpotLight(0xffe6c8, 200, 22, 0.42, 0.55, 1.5);
+    // Intensities retuned for three 0.187 (mockup: key 200, fill 60, rims 110/80) so heads don't clip.
+    const key = new THREE.SpotLight(0xffe6c8, 70, 22, 0.42, 0.55, 1.5);
     key.position.set(1.8, 7.5, 4.2);
     key.target.position.set(0, 0.9, 0);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
     key.shadow.bias = -0.0003;
     key.shadow.radius = 4;
-    const fill = new THREE.SpotLight(0xcfd8ff, 60, 20, 0.6, 0.8, 1.5);
+    const fill = new THREE.SpotLight(0xcfd8ff, 25, 20, 0.6, 0.8, 1.5);
     fill.position.set(-4, 3, 5);
-    const rimL = new THREE.SpotLight(0x4f5dff, 110, 20, 0.5, 0.5, 1.4);
+    const rimL = new THREE.SpotLight(0x4f5dff, 70, 20, 0.5, 0.5, 1.4);
     rimL.position.set(-4.5, 5, -3.5);
-    const rimR = new THREE.SpotLight(0xff2f5e, 80, 20, 0.5, 0.5, 1.4);
+    const rimR = new THREE.SpotLight(0xff2f5e, 50, 20, 0.5, 0.5, 1.4);
     rimR.position.set(4.5, 5, -3.5);
     for (const l of [fill, rimL, rimR]) l.target.position.set(0, 1, 0);
     // Optional highlight light: subtle and warm, off until highlight() picks a piece.
-    const spot = new THREE.SpotLight(0xffd9a0, 25, 12, 0.18, 0.7, 1.5);
+    const spot = new THREE.SpotLight(0xffd9a0, 12, 12, 0.18, 0.7, 1.5);
     spot.position.set(0, 5, 4.5);
     spot.visible = false;
     this.spot = spot;
