@@ -86,7 +86,14 @@ app.on('ready', () => {
   createWindow();
 });
 
-app.on('will-quit', () => nativeAudio.dispose());
+// Give the engine up to 700 ms to release the device and exit, then kill it; never orphan it.
+let engineDisposed = false;
+app.on('will-quit', (event) => {
+  if (engineDisposed || !nativeAudio.running()) return;
+  event.preventDefault();
+  engineDisposed = true;
+  void nativeAudio.dispose(700).finally(() => app.quit());
+});
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

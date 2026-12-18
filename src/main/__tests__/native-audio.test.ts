@@ -2,6 +2,7 @@
 import { EventEmitter } from 'events';
 import * as path from 'path';
 import {
+  CHOKE_FADE_MS,
   LineSplitter,
   NativeAudioError,
   NativeAudioSidecar,
@@ -227,6 +228,33 @@ describe('NativeAudioSidecar', () => {
     await expect(p).rejects.toMatchObject({ code: 'failed' });
   });
 
+  it('Ultra low never takes over a device the user did not choose: a missing name fails', async () => {
+    const { sidecar, child } = setup();
+    const p = sidecar.open('exclusive', 'Unplugged headphones');
+    child().reply('{"devices":[{"index":0,"name":"A","isDefault":true}]}');
+    await expect(p).rejects.toMatchObject({ code: 'failed', message: 'not connected' });
+    expect(child().written).toEqual(['devices\n']);
+  });
+
+  it('exclusive on the system default (no saved name) opens -1', async () => {
+    const { sidecar, child } = setup();
+    const p = sidecar.open('exclusive', null);
+    expect(child().written).toEqual(['open exclusive -1\n']);
+    child().reply('{"opened":{"mode":"exclusive","device":"A","periodFrames":128,"periods":2,"sampleRate":48000,"bufferMs":5.33}}');
+    await expect(p).resolves.toMatchObject({ device: 'A' });
+  });
+
+  it('a hit with a choke group writes choke then play in one write', async () => {
+    const { sidecar, child } = setup();
+    const p = sidecar.ping();
+    child().reply('{"pong":true}');
+    await p;
+    expect(sidecar.play(2, 0, -1, 4, 1)).toBe(true);
+    expect(child().written[1]).toBe(`choke 1 ${CHOKE_FADE_MS}\nplay 2 0 -1 4\n`);
+    expect(sidecar.play(2, 0, -1, 4, -1)).toBe(true);
+    expect(child().written[2]).toBe('play 2 0 -1 4\n');
+  });
+
   it('formats and validates the hot-path commands', async () => {
     const { sidecar, child } = setup();
     const p = sidecar.ping();
@@ -289,13 +317,71 @@ describe('NativeAudioSidecar', () => {
     expect(events).toEqual([{ type: 'exit', code: 0, expected: true }]);
   });
 
-  it('dispose ends stdin so the child exits even if the app quits right away', async () => {
+  it('requests made during shutdown wait for it and go to a fresh engine, not a crash', async () => {
+    const { sidecar, child, children, events } = setup();
+    const p0 = sidecar.ping();
+    child().reply('{"pong":true}');
+    await p0;
+    const done = sidecar.shutdown();
+    const during = sidecar.ping();
+    expect(sidecar.master(0)).toBe(false); // hot path is dropped while quitting
+    child().reply('{"bye":true}');
+    child().emit('exit', 0);
+    await done;
+    await flush();
+    expect(children).toHaveLength(2);
+    expect(child().written).toEqual(['ping\n']);
+    child().reply('{"pong":true}');
+    await expect(during).resolves.toBe(true);
+    expect(events).toEqual([{ type: 'exit', code: 0, expected: true }]);
+  });
+
+  it('shutdown kills an engine that does not exit', async () => {
+    jest.useFakeTimers();
     const { sidecar, child } = setup();
     const p0 = sidecar.ping();
     child().reply('{"pong":true}');
     await p0;
-    sidecar.dispose();
-    expect(child().written).toContain('quit\n');
-    expect(child().stdin.end).toHaveBeenCalled();
+    const c = child();
+    c.kill.mockImplementation(() => true); // stays alive until killed below
+    const done = sidecar.shutdown();
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(c.kill).toHaveBeenCalled();
+    c.emit('exit', null);
+    await done;
+  });
+
+  it('dispose asks the engine to quit, closes stdin and resolves when it exits', async () => {
+    const { sidecar, child } = setup();
+    const p0 = sidecar.ping();
+    child().reply('{"pong":true}');
+    await p0;
+    const c = child();
+    const done = sidecar.dispose(700);
+    expect(c.written).toContain('quit\n');
+    expect(c.stdin.end).toHaveBeenCalled();
+    c.emit('exit', 0);
+    await done;
+    expect(c.kill).not.toHaveBeenCalled();
+  });
+
+  it('dispose kills the engine after the bounded wait', async () => {
+    jest.useFakeTimers();
+    const { sidecar, child } = setup();
+    const p0 = sidecar.ping();
+    child().reply('{"pong":true}');
+    await p0;
+    const c = child();
+    const done = sidecar.dispose(700);
+    await jest.advanceTimersByTimeAsync(699);
+    expect(c.kill).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(c.kill).toHaveBeenCalled();
+    await done;
+  });
+
+  it('dispose with no engine resolves at once', async () => {
+    const { sidecar } = setup();
+    await expect(sidecar.dispose(700)).resolves.toBeUndefined();
   });
 });

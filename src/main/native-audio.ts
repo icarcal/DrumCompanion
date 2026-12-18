@@ -91,6 +91,9 @@ export class LineSplitter {
 
 export const ENGINE_EXE = 'drum-engine.exe';
 
+/** Choke fade for the hi-hat, same as the Web engine's VOICE_FADE_S (30 ms). */
+export const CHOKE_FADE_MS = 30;
+
 /** Dev: <repo>/native/bin; packaged: Forge extraResource puts it in resources/. Windows only. */
 export function engineExePathFor(
   isPackaged: boolean,
@@ -181,6 +184,8 @@ export class NativeAudioSidecar {
   /** Replies still owed to requests that timed out; dropped when they arrive. */
   private stale = 0;
   private expectingExit = false;
+  /** Set while shutdown() runs; new requests wait for it. */
+  private stopping: Promise<void> | null = null;
   private errorEvents = 0;
   private readonly listeners = new Set<(e: NativeEvent) => void>();
   private readonly spawnFn: SpawnFn;
@@ -213,10 +218,17 @@ export class NativeAudioSidecar {
     return (await this.request('devices', 'devices')) as NativeDevice[];
   }
 
-  /** Opens by device name (looked up fresh, since indexes can shift); unknown or null = default. */
+  /**
+   * Opens by device name (looked up fresh, since indexes can shift); null = system default.
+   * Shared mode falls back to the default when the name is not connected. Exclusive mode never
+   * does: it would take over a device the user did not choose, so it fails instead.
+   */
   async open(mode: NativeMode, deviceName: string | null): Promise<NativeOpened> {
     if (mode !== 'shared' && mode !== 'exclusive') throw new NativeAudioError('failed', `bad mode: ${String(mode)}`);
     const index = deviceName ? findDeviceIndex(await this.devices(), deviceName) : -1;
+    if (mode === 'exclusive' && deviceName && index < 0) {
+      throw new NativeAudioError('failed', 'not connected');
+    }
     return (await this.request('open', `open ${mode} ${index}`)) as NativeOpened;
   }
 
@@ -247,10 +259,12 @@ export class NativeAudioSidecar {
 
   // --- Fire-and-forget (hot path). Dropped when the engine is not running; never spawns. ---
 
-  play(sampleId: number, gain: number, group: number, voiceKey: number): boolean {
+  /** One hit. chokeGroup >= 0 first fades that group (hi-hat), in the same write. */
+  play(sampleId: number, gain: number, group: number, voiceKey: number, chokeGroup = -1): boolean {
     const g = formatGain(gain);
     if (!isInt(sampleId) || sampleId < 0 || g === null || !isInt(group) || !isInt(voiceKey)) return false;
-    return this.send(`play ${sampleId} ${g} ${group} ${voiceKey}`);
+    const play = `play ${sampleId} ${g} ${group} ${voiceKey}`;
+    return this.send(isInt(chokeGroup) && chokeGroup >= 0 ? `choke ${chokeGroup} ${CHOKE_FADE_MS}\n${play}` : play);
   }
 
   choke(group: number, fadeMs: number): boolean {
@@ -265,32 +279,62 @@ export class NativeAudioSidecar {
 
   // --- Lifecycle ---
 
-  /** Quits the engine (frees its memory and the device) and waits for it to exit. */
-  async shutdown(): Promise<void> {
+  /**
+   * Quits the engine (frees its memory and the device) and waits for it to exit, killing it if it
+   * hangs. Requests queued before it are answered first; requests made meanwhile wait for the
+   * old engine to be gone and then start a fresh one (never reported as a crash).
+   */
+  shutdown(): Promise<void> {
+    if (this.stopping) return this.stopping;
     const child = this.child;
-    if (!child) return;
+    if (!child) return Promise.resolve();
     this.expectingExit = true;
-    const exited = new Promise<void>((resolve) => child.on('exit', () => resolve()));
-    await this.request('quit', 'quit').catch(() => {});
-    const timer = new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 1_000));
-    if ((await Promise.race([exited, timer])) === 'timeout' && this.child === child) child.kill();
+    this.stopping = (async () => {
+      const exited = this.exitOf(child);
+      await this.enqueue('quit', 'quit').catch(() => {});
+      await this.waitOrKill(child, exited, 1_000);
+    })().finally(() => {
+      this.stopping = null;
+    });
+    return this.stopping;
   }
 
-  /** App quit: ask the engine to quit and close its stdin; it exits on EOF even if we are gone. */
-  dispose(): void {
+  /**
+   * App quit: ask the engine to quit and close its stdin (it also exits on EOF), then wait up to
+   * `waitMs` for it to exit and kill it otherwise, so it is never left running.
+   */
+  async dispose(waitMs = 700): Promise<void> {
     const child = this.child;
     if (!child) return;
     this.expectingExit = true;
+    const exited = this.exitOf(child);
     try {
       child.stdin.write('quit\n');
       child.stdin.end();
     } catch {
       // already gone
     }
-    const t = setTimeout(() => {
-      if (this.child === child) child.kill();
-    }, 500);
-    (t as { unref?: () => void }).unref?.();
+    await this.waitOrKill(child, exited, waitMs);
+  }
+
+  private exitOf(child: SidecarChild): Promise<void> {
+    return new Promise<void>((resolve) => {
+      if (this.child !== child) resolve();
+      else child.on('exit', () => resolve());
+    });
+  }
+
+  private async waitOrKill(child: SidecarChild, exited: Promise<void>, ms: number): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const timeout = new Promise<'timeout'>((r) => {
+      timer = setTimeout(() => r('timeout'), ms);
+    });
+    const result = await Promise.race([exited, timeout]);
+    if (timer) clearTimeout(timer);
+    if (result === 'timeout' && this.child === child) {
+      child.kill();
+      await exited;
+    }
   }
 
   // --- Internals ---
@@ -323,6 +367,11 @@ export class NativeAudioSidecar {
   }
 
   private request(cmd: RequestCmd, line: string): Promise<unknown> {
+    if (this.stopping) return this.stopping.then(() => this.request(cmd, line));
+    return this.enqueue(cmd, line);
+  }
+
+  private enqueue(cmd: RequestCmd, line: string): Promise<unknown> {
     let child: SidecarChild;
     try {
       child = this.ensureChild();
@@ -353,7 +402,7 @@ export class NativeAudioSidecar {
 
   private send(line: string): boolean {
     const child = this.child;
-    if (!child) return false;
+    if (!child || this.stopping || this.expectingExit) return false;
     try {
       child.stdin.write(`${line}\n`);
       return true;
@@ -384,7 +433,8 @@ export class NativeAudioSidecar {
     }
     const p = this.queue.shift();
     if (!p) {
-      this.log(`reply with no request: ${line.slice(0, 200)}`);
+      // dispose() writes quit without a request; its bye is expected.
+      if (!('bye' in parsed.data)) this.log(`reply with no request: ${line.slice(0, 200)}`);
       return;
     }
     if (p.timer) clearTimeout(p.timer);

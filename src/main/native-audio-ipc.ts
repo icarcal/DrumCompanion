@@ -45,12 +45,10 @@ export function registerNativeAudioIpc(
   ipcMain.handle('native-audio:stats', () => wrap(() => sidecar.stats()));
   ipcMain.handle('native-audio:shutdown', () => wrap(() => sidecar.shutdown()));
 
-  // Hot path: fire-and-forget, one stdin line each. The sidecar validates the arguments.
-  ipcMain.on('native-audio:play', (_e, id: number, gain: number, group: number, key: number) => {
-    sidecar.play(id, gain, group, key);
-  });
-  ipcMain.on('native-audio:choke', (_e, group: number, fadeMs: number) => {
-    sidecar.choke(group, fadeMs);
+  // Hot path: fire-and-forget, one IPC message per hit. The sidecar validates the arguments.
+  // chokeGroup (optional, -1 = none) fades that group first, in the same stdin write.
+  ipcMain.on('native-audio:play', (_e, id: number, gain: number, group: number, key: number, chokeGroup?: number) => {
+    sidecar.play(id, gain, group, key, typeof chokeGroup === 'number' ? chokeGroup : -1);
   });
   ipcMain.on('native-audio:master', (_e, gain: number) => {
     sidecar.master(gain);

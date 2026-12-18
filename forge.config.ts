@@ -1,4 +1,6 @@
 import * as fs from 'fs';
+import * as path from 'path';
+import { spawnSync } from 'child_process';
 import type { ForgeConfig } from '@electron-forge/shared-types';
 import { MakerSquirrel } from '@electron-forge/maker-squirrel';
 import { MakerZIP } from '@electron-forge/maker-zip';
@@ -12,20 +14,45 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { mainConfig } from './webpack.main.config';
 import { rendererConfig } from './webpack.renderer.config';
 
-// The native audio engine is built on demand (npm run build:engine) and git-ignored; ship it when
-// present (main finds it in process.resourcesPath), otherwise package without it.
-const NATIVE_ENGINE = 'native/bin/drum-engine.exe';
-const extraResource = fs.existsSync(NATIVE_ENGINE) ? [NATIVE_ENGINE] : [];
+// The native audio engine (native/bin/drum-engine.exe) is git-ignored and built on demand. Before
+// package/make, prePackage rebuilds it on Windows when the Zig toolchain is in tools/zig, then
+// ships it when present (main finds it in process.resourcesPath). Without it the app packages
+// fine and the native audio modes show as "not built".
+const NATIVE_ENGINE = path.join(__dirname, 'native', 'bin', 'drum-engine.exe');
+const ZIG = path.join(__dirname, 'tools', 'zig', 'zig.exe');
+const engineResources = (): string[] => (fs.existsSync(NATIVE_ENGINE) ? [NATIVE_ENGINE] : []);
+
+function buildNativeEngine(): void {
+  if (process.platform !== 'win32') {
+    console.warn('[native-audio] Not on Windows: packaging without the native audio engine.');
+    return;
+  }
+  if (!fs.existsSync(ZIG)) {
+    console.warn(
+      `[native-audio] tools/zig not found: ${fs.existsSync(NATIVE_ENGINE) ? 'shipping the existing' : 'packaging without the'} ` +
+        'native audio engine. See "Native audio engine" in README.md.',
+    );
+    return;
+  }
+  const result = spawnSync(process.execPath, [path.join(__dirname, 'scripts', 'build-engine.mjs')], { stdio: 'inherit' });
+  if (result.status !== 0) throw new Error('npm run build:engine failed; fix it or remove tools/zig to package without it.');
+}
 
 const config: ForgeConfig = {
   packagerConfig: {
     asar: true,
-    extraResource,
+    extraResource: engineResources(),
     name: 'DrumCompanion',
     // Forge picks icon.ico on Windows and icon.png elsewhere (scripts/make-icon.py draws them).
     icon: 'assets/icon',
   },
   rebuildConfig: {},
+  hooks: {
+    prePackage: async (forgeConfig) => {
+      buildNativeEngine();
+      forgeConfig.packagerConfig.extraResource = engineResources();
+    },
+  },
   makers: [
     new MakerSquirrel({ setupIcon: 'assets/icon.ico' }),
     new MakerZIP({}, ['darwin']),
