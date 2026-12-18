@@ -5,6 +5,7 @@
 
 import './styles/main.css';
 import './styles/settings.css';
+import './styles/mapping-profiles.css';
 
 import { MIDIManager } from './midi/midi-manager';
 import { WebAudioEngine } from './audio/audio-engine';
@@ -14,6 +15,8 @@ import { MappingEditor } from './ui/mapping-editor';
 import { SettingsPanel } from './ui/settings-panel';
 import { PadSetupOverlay } from './ui/pad-setup-overlay';
 import { DEFAULT_SOUND_SETTINGS, SoundSettings, SoundSettingsValues } from './ui/sound-settings';
+import { MappingProfilesPanel } from './ui/mapping-profiles-panel';
+import { MappingProfile, parseProfiles, serializeProfiles } from './pads/mapping-profiles';
 import { DRUM_PIECES, deserializeMap, getPresetMap } from './drums/drum-map';
 import type { DrumPieceId } from './drums/drum-types';
 import {
@@ -65,6 +68,7 @@ const setupOverlay = new PadSetupOverlay(kitFrame, (piece) => scene.highlight(pi
 const deviceSelectorContainer = document.createElement('div');
 const mappingEditorContainer = document.createElement('div');
 const soundContainer = document.createElement('div');
+const profilesContainer = document.createElement('div');
 const deviceSelector = new DeviceSelector(deviceSelectorContainer);
 
 /** In-memory fallback until the user runs pad setup; never persisted. */
@@ -73,6 +77,7 @@ let hihat: HihatState = initialHihatState(padMap);
 let soundValues: SoundSettingsValues = { ...DEFAULT_SOUND_SETTINGS, pieces: {} };
 let soundSettings: SoundSettings | null = null;
 let mappingEditor: MappingEditor | null = null;
+let profilesPanel: MappingProfilesPanel | null = null;
 let selectedDeviceId: string | null = null;
 let devicesCache: { id: string; name: string }[] = [];
 let loadToken = 0;
@@ -333,18 +338,43 @@ const init = async (): Promise<void> => {
 	scene.render();
 	attachKeyboardFallback();
 
-	const [storedPadMap, storedSound] = await Promise.all([loadPadMap(), load('soundSettings')]);
+	const [storedPadMap, storedSound, storedProfiles, storedActiveProfile] = await Promise.all([
+		loadPadMap(),
+		load('soundSettings'),
+		load('mappingProfiles'),
+		load('activeMappingProfile'),
+	]);
 	soundValues = parseSoundSettings(storedSound);
 	if (storedPadMap) setPadMap(storedPadMap, false);
 
 	mappingEditor = new MappingEditor(mappingEditorContainer, drumMapFromPadMap(padMap));
 	mappingEditor.render();
-	mappingEditor.onMapChange((map) => setPadMap(applyDrumMapEdit(padMap, map), true));
-	new SettingsPanel(settingsRoot, deviceSelector, soundContainer, mappingEditor);
+	mappingEditor.onMapChange((map) => {
+		setPadMap(applyDrumMapEdit(padMap, map), true);
+		profilesPanel?.setModified(true);
+	});
+
+	const profiles = parseProfiles(storedProfiles);
+	const activeProfile = profiles.find((p) => p.id === storedActiveProfile);
+	profilesPanel = new MappingProfilesPanel(profilesContainer, profiles, () => padMap);
+	profilesPanel.setActive(activeProfile?.id ?? null);
+	profilesPanel.onChange((list: MappingProfile[]) => void save('mappingProfiles', serializeProfiles(list)));
+	profilesPanel.onActiveChange((id) => void save('activeMappingProfile', id));
+	profilesPanel.onLoad((map) => {
+		setPadMap(map, true);
+		mappingEditor?.setMap(drumMapFromPadMap(map));
+	});
+	profilesPanel.render();
+	// The stored map may have been edited after the profile was last loaded or saved.
+	if (activeProfile && JSON.stringify(activeProfile.padMap) !== JSON.stringify(serializePadMap(padMap))) {
+		profilesPanel.setModified(true);
+	}
+	new SettingsPanel(settingsRoot, deviceSelector, soundContainer, mappingEditor, profilesContainer);
 
 	setupOverlay.onComplete((map) => {
 		setPadMap(map, true);
 		mappingEditor?.setMap(drumMapFromPadMap(map));
+		profilesPanel?.setModified(true);
 	});
 
 	await setupMidi();

@@ -466,6 +466,24 @@ describe('SettingsPanel', () => {
     expect(panel.isVisible()).toBe(true);
   });
 
+  it('mounts the mapping profiles section between Sound and Advanced and stays open on clicks inside it', () => {
+    panel.destroy();
+    const profiles = document.createElement('div');
+    profiles.innerHTML = '<button class="inside-profiles">x</button>';
+    panel = new SettingsPanel(
+      container,
+      new DeviceSelector(document.createElement('div')),
+      soundContainer,
+      new MappingEditor(document.createElement('div'), GM_DRUM_MAP),
+      profiles,
+    );
+    const headings = Array.from(container.querySelectorAll('.settings-section > h3')).map((h) => h.textContent);
+    expect(headings).toEqual(['MIDI Device', 'Sound', 'Mapping profiles', 'Advanced: MIDI Mapping']);
+    panel.open();
+    container.querySelector('.inside-profiles')!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    expect(panel.isVisible()).toBe(true);
+  });
+
   it('the gear button still toggles closed (no reopen from the outside-click handler)', () => {
     panel.open();
     const gear = container.querySelector('.settings-toggle') as HTMLButtonElement;

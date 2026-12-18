@@ -1,0 +1,58 @@
+/* --- Mapping profiles --- */
+
+.mapping-profiles {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+  color: #b0b0b4;
+}
+
+.mapping-profiles select,
+.mapping-profiles input[type='text'] {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid #3a3a3e;
+  border-radius: 6px;
+  background-color: #2a2a2e;
+  color: #e0e0e0;
+  font-size: 13px;
+}
+
+.profile-buttons,
+.profile-name-row,
+.profile-delete-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.profile-name-row input[type='text'] {
+  flex: 1 1 140px;
+  width: auto;
+}
+
+.mapping-profiles button {
+  padding: 6px 10px;
+  border: 1px solid #3a3a3e;
+  border-radius: 6px;
+  background-color: #2a2a2e;
+  color: #e0e0e0;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.mapping-profiles button:hover:not(:disabled) {
+  border-color: #5a5a5e;
+}
+
+.mapping-profiles button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.profile-active { color: #7fbf7f; }
+.profile-modified { color: #e0b050; }
+.profile-error { color: #e07070; }

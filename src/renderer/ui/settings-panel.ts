@@ -14,6 +14,7 @@ export class SettingsPanel {
     deviceSelector: DeviceSelector,
     soundContainer: HTMLElement,
     mappingEditor: MappingEditor,
+    profilesContainer?: HTMLElement,
   ) {
     this.container = container;
     this.deviceSelector = deviceSelector;
@@ -67,6 +68,18 @@ export class SettingsPanel {
     soundContainer.classList.add('sound-settings-wrapper');
     soundSection.appendChild(soundContainer);
     this.panel.appendChild(soundSection);
+
+    // Mapping profiles section (optional): the panel renders into its own container.
+    if (profilesContainer) {
+      const profilesSection = document.createElement('div');
+      profilesSection.classList.add('settings-section');
+      const profilesLabel = document.createElement('h3');
+      profilesLabel.textContent = 'Mapping profiles';
+      profilesSection.appendChild(profilesLabel);
+      profilesContainer.classList.add('mapping-profiles-wrapper');
+      profilesSection.appendChild(profilesContainer);
+      this.panel.appendChild(profilesSection);
+    }
 
     // Mapping editor section
     const mappingSection = document.createElement('div');
