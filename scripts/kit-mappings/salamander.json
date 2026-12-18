@@ -1,0 +1,21 @@
+{
+  "id": "salamander",
+  "name": "Salamander Drumkit",
+  "sfz": "ALL.sfz",
+  "credits": "Salamander Drumkit by Alexander Holm, CC BY-SA 3.0, https://archive.org/details/SalamanderDrumkit",
+  "sounds": {
+    "kick:head": [35],
+    "snare:head": [40],
+    "snare:rim": [41],
+    "hihat-closed:head": [42],
+    "hihat-open:head": [46],
+    "hihat-pedal:head": [44],
+    "tom-high:head": [45],
+    "tom-low:head": [43],
+    "crash:head": [55],
+    "crash:edge": [57],
+    "ride:head": [52],
+    "ride:bell": [53],
+    "ride:edge": [50]
+  }
+}
