@@ -12,7 +12,8 @@
     "publish": "electron-forge publish",
     "lint": "eslint --ext .ts,.tsx .",
     "test": "jest",
-    "fetch-kits": "node scripts/fetch-kits.mjs"
+    "fetch-kits": "node scripts/fetch-kits.mjs",
+    "build:engine": "node scripts/build-engine.mjs"
   },
   "keywords": [],
   "author": {

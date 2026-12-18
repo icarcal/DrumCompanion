@@ -121,10 +121,19 @@ To share a kit with everyone, add its download to `scripts/kits.json` and its ma
 - `npm start` - Run the Electron app in development mode
 - `npm test` - Run the Jest test suite
 - `npm run fetch-kits` - Download the free drum sample kits into `kits/`
+- `npm run build:engine` - Build the native low-latency audio engine (Windows, needs `tools/zig`) and run its self-test
 - `npm run lint` - Lint the TypeScript source
 - `npm run package` - Package the app
 - `npm run make` - Build distributables
 - `python scripts/make-icon.py` - Redraw the app icon in `assets/` (needs Pillow)
+
+## Native audio engine
+
+The Low latency and Ultra low audio modes use a small native program, `native/bin/drum-engine.exe`, built from `native/engine.c` with [miniaudio](https://miniaud.io) (vendored in `native/vendor`). It is Windows only (WASAPI) and is compiled with a local copy of the Zig toolchain, which works as a self-contained C compiler and is not committed:
+
+1. Download Zig 0.17.1 for Windows x86_64 from https://ziglang.org/download/.
+2. Extract it so that `tools/zig/zig.exe` exists (the folder holds `zig.exe` and `lib/`).
+3. Run `npm run build:engine`. It writes `native/bin/drum-engine.exe` and runs `drum-engine --selftest`, an offline check of the mixer.
 
 ## Notes
 
