@@ -50,6 +50,11 @@ export function parseSoundSettings(data: unknown): SoundSettingsValues {
   return values;
 }
 
+const ULTRA_WARNING =
+  'Ultra low takes over the output device: other sound on it (YouTube, Spotify) is muted while it is on.';
+
+let idSeq = 0;
+
 const ENGINE_NOTES: Record<AudioEngineMode, string> = {
   standard: 'Built-in browser audio. Works with every output.',
   low: 'Other apps keep playing.',
@@ -70,6 +75,8 @@ export class SoundSettings {
   private readonly creditsEl = SoundSettings.status('sound-credits');
   private readonly engineButtons = new Map<AudioEngineMode, HTMLButtonElement>();
   private readonly engineNoteEl = document.createElement('p');
+  private readonly engineWarningEl = document.createElement('p');
+  private kitSelect: HTMLSelectElement | null = null;
   private readonly engineMissingEl = SoundSettings.status('engine-missing');
   private readonly engineReasonEl = SoundSettings.status('engine-reason');
   private engineSelectCb: ((mode: AudioEngineMode) => void) | null = null;
@@ -109,6 +116,7 @@ export class SoundSettings {
     } else {
       const select = document.createElement('select');
       select.className = 'kit-select';
+      this.kitSelect = select;
       for (const kit of this.kits) {
         const option = document.createElement('option');
         option.value = kit.id;
@@ -124,7 +132,7 @@ export class SoundSettings {
     }
     root.append(this.loadingEl, this.errorEl);
 
-    root.append(this.engineRow(), this.engineNoteEl, this.engineMissingEl, this.engineReasonEl);
+    root.append(this.engineRow(), this.engineNoteEl, this.engineWarningEl, this.engineMissingEl, this.engineReasonEl);
 
     this.outputSelect.className = 'output-select';
     this.outputSelect.addEventListener('change', () => {
@@ -193,6 +201,11 @@ export class SoundSettings {
     seg.className = 'kc-seg engine-seg';
     seg.setAttribute('role', 'radiogroup');
     seg.setAttribute('aria-label', 'Audio engine');
+    const n = ++idSeq;
+    this.engineNoteEl.id = `engine-note-${n}`;
+    this.engineWarningEl.id = `engine-warning-${n}`;
+    this.engineReasonEl.id = `engine-reason-${n}`;
+    seg.setAttribute('aria-describedby', `${this.engineNoteEl.id} ${this.engineWarningEl.id} ${this.engineReasonEl.id}`);
     this.engineButtons.clear();
     for (const mode of AUDIO_ENGINE_MODES) {
       const button = document.createElement('button');
@@ -201,22 +214,50 @@ export class SoundSettings {
       button.dataset.mode = mode;
       button.setAttribute('role', 'radio');
       button.textContent = AUDIO_ENGINE_LABELS[mode];
-      button.addEventListener('click', () => {
-        if (button.disabled) return;
-        this.values.audioEngine = mode;
-        this.activeEngine = mode;
-        this.updateEngineControl();
-        this.emit();
-        this.engineSelectCb?.(mode);
-      });
+      button.title = ENGINE_NOTES[mode];
+      button.addEventListener('click', () => this.selectEngine(mode));
+      button.addEventListener('keydown', (e) => this.onEngineKey(e, mode));
       this.engineButtons.set(mode, button);
       seg.appendChild(button);
     }
     this.engineNoteEl.className = 'engine-note';
+    this.engineWarningEl.className = 'engine-warning';
+    this.engineWarningEl.textContent = ULTRA_WARNING;
     this.engineMissingEl.textContent = 'Native engine not built (npm run build:engine)';
+    this.engineReasonEl.setAttribute('aria-live', 'polite');
     row.append(text, seg);
     this.updateEngineControl();
     return row;
+  }
+
+  private isEngineDisabled(mode: AudioEngineMode): boolean {
+    return this.engineBusy || (mode !== 'standard' && !this.nativeAvailable);
+  }
+
+  private selectEngine(mode: AudioEngineMode): void {
+    if (this.isEngineDisabled(mode)) return;
+    this.values.audioEngine = mode;
+    this.activeEngine = mode;
+    this.updateEngineControl();
+    this.emit();
+    this.engineSelectCb?.(mode);
+  }
+
+  /** Radio group keys: arrows move to the next enabled option and select it (wrapping). */
+  private onEngineKey(e: KeyboardEvent, from: AudioEngineMode): void {
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    if (this.engineBusy) return;
+    const modes = AUDIO_ENGINE_MODES;
+    let i = modes.indexOf(from);
+    for (let k = 0; k < modes.length; k++) {
+      i = (i + step + modes.length) % modes.length;
+      if (!this.isEngineDisabled(modes[i])) break;
+    }
+    const target = modes[i];
+    this.selectEngine(target);
+    this.engineButtons.get(target)?.focus();
   }
 
   private updateEngineControl(): void {
@@ -224,10 +265,15 @@ export class SoundSettings {
       const on = mode === this.activeEngine;
       button.classList.toggle('on', on);
       button.setAttribute('aria-checked', String(on));
-      button.disabled = this.engineBusy || (mode !== 'standard' && !this.nativeAvailable);
+      // aria-disabled, not disabled: a disabled button would drop keyboard focus mid-switch.
+      button.setAttribute('aria-disabled', String(this.isEngineDisabled(mode)));
+      button.tabIndex = on ? 0 : -1;
     }
     this.engineNoteEl.textContent = ENGINE_NOTES[this.activeEngine];
+    this.engineWarningEl.hidden = this.activeEngine === 'ultra';
     this.engineMissingEl.hidden = this.nativeAvailable;
+    if (this.kitSelect) this.kitSelect.disabled = this.engineBusy;
+    this.outputSelect.disabled = this.engineBusy;
   }
 
   /** Native options are disabled, with a note, when drum-engine.exe is not there. */
@@ -244,7 +290,7 @@ export class SoundSettings {
     this.updateEngineControl();
   }
 
-  /** Locks the control while an engine switch (and kit reload) runs. */
+  /** Locks the control and the kit/output pickers while an engine switch (and kit reload) runs. */
   setEngineBusy(busy: boolean): void {
     this.engineBusy = busy;
     this.updateEngineControl();

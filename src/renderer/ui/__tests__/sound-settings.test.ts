@@ -307,28 +307,71 @@ describe('SoundSettings audio engine control', () => {
     expect(reason.hidden).toBe(true);
   });
 
+  const isDisabled = (b: HTMLButtonElement) => b.getAttribute('aria-disabled') === 'true';
+
   it('disables the native options when the engine is not built', () => {
     const { container, button, settings, onSelect } = setupEngine();
     settings.setNativeAvailable(false);
-    expect(button('low').disabled).toBe(true);
-    expect(button('ultra').disabled).toBe(true);
-    expect(button('standard').disabled).toBe(false);
+    expect(isDisabled(button('low'))).toBe(true);
+    expect(isDisabled(button('ultra'))).toBe(true);
+    expect(isDisabled(button('standard'))).toBe(false);
     const missing = container.querySelector<HTMLElement>('.engine-missing')!;
     expect(missing.hidden).toBe(false);
     expect(missing.textContent).toBe('Native engine not built (npm run build:engine)');
     button('low').click();
     expect(onSelect).not.toHaveBeenCalled();
     settings.setNativeAvailable(true);
-    expect(button('low').disabled).toBe(false);
+    expect(isDisabled(button('low'))).toBe(false);
     expect(missing.hidden).toBe(true);
   });
 
-  it('locks the control while a switch is in progress', () => {
-    const { buttons, settings } = setupEngine();
+  it('while switching, locks the engine control, the kit picker and the output picker but keeps focus', () => {
+    const { container, buttons, button, settings, onSelect } = setupEngine();
+    button('low').focus();
     settings.setEngineBusy(true);
-    expect(buttons().every((b) => b.disabled)).toBe(true);
+    expect(buttons().every(isDisabled)).toBe(true);
+    expect(buttons().every((b) => !b.disabled)).toBe(true); // aria-disabled keeps keyboard focus
+    expect(document.activeElement).toBe(button('low'));
+    expect(container.querySelector<HTMLSelectElement>('select.kit-select')!.disabled).toBe(true);
+    expect(container.querySelector<HTMLSelectElement>('select.output-select')!.disabled).toBe(true);
+    button('ultra').click();
+    expect(onSelect).toHaveBeenCalledTimes(0);
     settings.setEngineBusy(false);
-    expect(buttons().every((b) => !b.disabled)).toBe(true);
+    expect(buttons().some(isDisabled)).toBe(false);
+    expect(container.querySelector<HTMLSelectElement>('select.kit-select')!.disabled).toBe(false);
+    expect(container.querySelector<HTMLSelectElement>('select.output-select')!.disabled).toBe(false);
+  });
+
+  it('is a radio group with a roving tab stop and arrow keys', () => {
+    const { button, onSelect, settings } = setupEngine({ audioEngine: 'low' });
+    expect(button('low').tabIndex).toBe(0);
+    expect(button('standard').tabIndex).toBe(-1);
+    expect(button('ultra').tabIndex).toBe(-1);
+    button('low').focus();
+    button('low').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(onSelect).toHaveBeenLastCalledWith('ultra');
+    expect(document.activeElement).toBe(button('ultra'));
+    expect(button('ultra').tabIndex).toBe(0);
+    button('ultra').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(onSelect).toHaveBeenLastCalledWith('standard'); // wraps
+    settings.setNativeAvailable(false);
+    button('standard').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    expect(onSelect).toHaveBeenLastCalledWith('standard'); // skips disabled native options
+  });
+
+  it('warns about Ultra low before it is picked, and announces fallback reasons', () => {
+    const { container, button, note } = setupEngine();
+    const warning = container.querySelector<HTMLElement>('.engine-warning')!;
+    expect(warning.hidden).toBe(false);
+    expect(warning.textContent).toBe('Ultra low takes over the output device: other sound on it (YouTube, Spotify) is muted while it is on.');
+    expect(button('ultra').title).toBe('Takes over the output device: other sound on it (YouTube, Spotify) is muted while this is on.');
+    button('ultra').click();
+    expect(warning.hidden).toBe(true); // the note now says it
+    expect(note().textContent).toContain('Takes over the output device');
+    const seg = container.querySelector('.engine-seg')!;
+    const described = seg.getAttribute('aria-describedby')!.split(' ');
+    expect(described).toContain(note().id);
+    expect(container.querySelector('.engine-reason')!.getAttribute('aria-live')).toBe('polite');
   });
 
   it('setOutputDeviceId swaps the saved device and refreshes the list', async () => {

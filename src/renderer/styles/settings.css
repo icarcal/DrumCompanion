@@ -379,7 +379,8 @@
 }
 
 .output-hint,
-.engine-note {
+.engine-note,
+.engine-warning {
   margin: -2px 0 0;
   font-size: 12px;
   line-height: 1.45;
@@ -408,12 +409,12 @@
   box-shadow: 0 0 0 2px var(--accent-soft, rgba(244, 176, 90, 0.2));
 }
 
-.engine-seg .kc-seg-btn:disabled {
+.engine-seg .kc-seg-btn[aria-disabled='true'] {
   opacity: 0.4;
   cursor: not-allowed;
 }
 
-.engine-seg .kc-seg-btn:disabled:not(.on):hover {
+.engine-seg .kc-seg-btn[aria-disabled='true']:not(.on):hover {
   color: var(--text-muted, #9fb0bb);
 }
 

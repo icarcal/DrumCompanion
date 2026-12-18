@@ -25,6 +25,10 @@ describe('fallbackFor', () => {
     expect(fallbackFor('ultra', 'crashed')).toBe('standard');
     expect(fallbackFor('low', 'crashed')).toBe('standard');
   });
+  it('a timeout in Ultra low steps down to Low latency, in Low latency to Standard', () => {
+    expect(fallbackFor('ultra', 'timeout')).toBe('low');
+    expect(fallbackFor('low', 'timeout')).toBe('standard');
+  });
   it('Low latency falls back to Standard', () => {
     expect(fallbackFor('low', 'open-failed')).toBe('standard');
     expect(fallbackFor('low', 'stopped')).toBe('standard');
@@ -49,10 +53,12 @@ describe('activateMode', () => {
   });
 
   it('Ultra low refused → Low latency, with the reason', async () => {
-    const { tried, result } = await run('ultra', { ultra: new NativeEngineError('open-failed', 'open exclusive failed: Device busy') });
+    const { tried, result } = await run('ultra', {
+      ultra: new NativeEngineError('open-failed', 'open exclusive failed: Device busy', 'Speakers (USB)'),
+    });
     expect(tried).toEqual(['ultra', 'low']);
     expect(result.mode).toBe('low');
-    expect(result.reason).toBe('Ultra low could not take over the device (open exclusive failed: Device busy). Using Low latency.');
+    expect(result.reason).toBe('Ultra low could not open Speakers (USB): open exclusive failed: Device busy. Using Low latency.');
   });
 
   it('Ultra low and Low latency both fail → Standard', async () => {
@@ -62,7 +68,7 @@ describe('activateMode', () => {
     });
     expect(tried).toEqual(['ultra', 'low', 'standard']);
     expect(result.mode).toBe('standard');
-    expect(result.reason).toBe('Low latency could not open the device (b). Using Standard.');
+    expect(result.reason).toBe('Low latency could not open the default device: b. Using Standard.');
   });
 
   it('a missing engine goes straight to Standard and says how to build it', async () => {
@@ -83,7 +89,13 @@ describe('activateMode', () => {
       if (mode === 'low') throw new Error('weird');
     });
     expect(tried).toEqual(['low', 'standard']);
-    expect(result.reason).toBe('Low latency could not open the device (weird). Using Standard.');
+    expect(result.reason).toBe('Low latency could not open the default device: weird. Using Standard.');
+  });
+
+  it('a timed-out exclusive open steps down to Low latency', async () => {
+    const { tried, result } = await run('ultra', { ultra: new NativeEngineError('timeout', 'native engine did not answer "open" in time') });
+    expect(tried).toEqual(['ultra', 'low']);
+    expect(result.reason).toBe('The native engine did not answer in time (native engine did not answer "open" in time). Using Low latency.');
   });
 
   it('rethrows when Standard itself fails', async () => {

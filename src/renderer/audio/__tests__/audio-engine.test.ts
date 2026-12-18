@@ -315,3 +315,53 @@ describe('output device', () => {
     ]);
   });
 });
+
+describe('WebAudioEngine.release / acquire', () => {
+  async function loaded() {
+    const ctxs: FakeCtx[] = [];
+    const first = new FakeCtx();
+    const close = jest.fn(() => Promise.resolve());
+    (first as unknown as { close: typeof close }).close = close;
+    const f = makeFetch();
+    const engine = new WebAudioEngine(first as unknown as AudioContext, f.fn, () => {
+      const c = new FakeCtx();
+      ctxs.push(c);
+      return c as unknown as AudioContext;
+    });
+    await engine.loadKit('a');
+    return { engine, first, close, ctxs };
+  }
+
+  it('closes the AudioContext and drops the kit', async () => {
+    const { engine, first, close } = await loaded();
+    await engine.release();
+    expect(close).toHaveBeenCalled();
+    expect(engine.currentKitId()).toBeNull();
+    expect(engine.outputLatencyMs()).toBeNull();
+    engine.play({ piece: 'snare', zone: 'head' }, 100);
+    expect(first.sources).toHaveLength(0);
+  });
+
+  it('refuses to load or play after release until acquired again', async () => {
+    const { engine, ctxs } = await loaded();
+    await engine.release();
+    await expect(engine.loadKit('a')).rejects.toThrow('Audio engine released');
+    engine.play({ piece: 'snare', zone: 'head' }, 100);
+    expect(ctxs).toHaveLength(0); // no new AudioContext was opened
+    engine.acquire();
+    await engine.loadKit('a');
+    expect(ctxs).toHaveLength(1);
+    engine.play({ piece: 'snare', zone: 'head' }, 100);
+    expect(ctxs[0].sources).toHaveLength(1);
+  });
+
+  it('a load in flight when released is superseded', async () => {
+    const ctx = new FakeCtx();
+    (ctx as unknown as { close: () => Promise<void> }).close = () => Promise.resolve();
+    const engine = new WebAudioEngine(ctx as unknown as AudioContext, makeFetch().fn);
+    const loading = engine.loadKit('a');
+    await engine.release();
+    await expect(loading).rejects.toThrow(/superseded|released/);
+    expect(engine.currentKitId()).toBeNull();
+  });
+});

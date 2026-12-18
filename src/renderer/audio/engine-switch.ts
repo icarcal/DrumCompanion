@@ -29,28 +29,35 @@ export function isAudioEngineMode(v: unknown): v is AudioEngineMode {
  * sidecar is restarted only when the user picks a native mode again.
  */
 export function fallbackFor(mode: AudioEngineMode, failure: NativeFailure): AudioEngineMode {
-  if (mode === 'ultra' && (failure === 'open-failed' || failure === 'stopped')) return 'low';
+  if (mode === 'ultra' && (failure === 'open-failed' || failure === 'stopped' || failure === 'timeout')) return 'low';
   return 'standard';
 }
 
 /** One sentence for Sound settings: what went wrong and what is used now. */
-export function failureReason(mode: AudioEngineMode, failure: NativeFailure, detail: string, next: AudioEngineMode): string {
+export function failureReason(
+  mode: AudioEngineMode,
+  failure: NativeFailure,
+  detail: string,
+  next: AudioEngineMode,
+  device: string | null = null,
+): string {
   const using = AUDIO_ENGINE_LABELS[next];
   switch (failure) {
     case 'missing':
       return `Native engine not built (npm run build:engine). Using ${using}.`;
     case 'crashed':
       return `The native engine stopped unexpectedly. Using ${using}; pick the mode again to retry.`;
+    case 'timeout':
+      return `The native engine did not answer in time (${detail}). Using ${using}.`;
     case 'stopped':
       return `The output device was lost (unplugged?). Using ${using}.`;
     case 'open-failed':
-      return mode === 'ultra'
-        ? `Ultra low could not take over the device (${detail}). Using ${using}.`
-        : `${AUDIO_ENGINE_LABELS[mode]} could not open the device (${detail}). Using ${using}.`;
+      return `${AUDIO_ENGINE_LABELS[mode]} could not open ${device ?? 'the default device'}: ${detail}. Using ${using}.`;
   }
 }
 
 const failureOf = (e: unknown): NativeFailure => (e instanceof NativeEngineError ? e.failure : 'open-failed');
+const deviceOf = (e: unknown): string | null => (e instanceof NativeEngineError ? e.device ?? null : null);
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
@@ -72,7 +79,7 @@ export async function activateMode(
       if (mode === 'standard') throw e;
       const failure = failureOf(e);
       const next = fallbackFor(mode, failure);
-      reason = failureReason(mode, failure, messageOf(e), next);
+      reason = failureReason(mode, failure, messageOf(e), next, deviceOf(e));
       mode = next;
     }
   }

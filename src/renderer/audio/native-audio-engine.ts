@@ -8,16 +8,20 @@ import type { PadHit } from '../pads/pad-types';
 import type { NativeDevice, NativeEvent, NativeMode, NativeOpened, NativeStats } from '../../main/native-audio';
 import type { AudioEngine, LoadProgress, OutputDevice } from './audio-engine';
 import { KitDefinition, SoundKey, createRoundRobin } from './kit-model';
-import { VOICE_FADE_S, fetchKitDefinition, planHit } from './sampler';
+import { fetchKitDefinition, planHit } from './sampler';
 
 export type { NativeMode, NativeOpened } from '../../main/native-audio';
 export type NativeBridgeEvent = NativeEvent;
 
-/** missing: not built; open-failed: the device refused; crashed: the sidecar died; stopped: device lost. */
-export type NativeFailure = 'missing' | 'open-failed' | 'crashed' | 'stopped';
+/**
+ * missing: not built; open-failed: the device refused (or the engine said error); crashed: the
+ * sidecar died; timeout: it did not answer in time; stopped: the device was lost.
+ */
+export type NativeFailure = 'missing' | 'open-failed' | 'crashed' | 'timeout' | 'stopped';
 
 export class NativeEngineError extends Error {
-  constructor(readonly failure: NativeFailure, message: string) {
+  /** device: the device name that was tried, when known (null = system default). */
+  constructor(readonly failure: NativeFailure, message: string, readonly device?: string | null) {
     super(message);
     this.name = 'NativeEngineError';
   }
@@ -31,8 +35,8 @@ export interface NativeBridge {
   unloadAll(): Promise<void>;
   stats(): Promise<NativeStats>;
   shutdown(): Promise<void>;
-  play(sampleId: number, gain: number, group: number, voiceKey: number): void;
-  choke(group: number, fadeMs: number): void;
+  /** chokeGroup >= 0 fades that group first (hi-hat), in the same message; -1 = none. */
+  play(sampleId: number, gain: number, group: number, voiceKey: number, chokeGroup: number): void;
   master(gain: number): void;
   onEvent(cb: (e: NativeBridgeEvent) => void): () => void;
 }
@@ -48,8 +52,7 @@ export interface NativeIpcApi {
   unloadAll(): Promise<IpcResult<number>>;
   stats(): Promise<IpcResult<NativeStats>>;
   shutdown(): Promise<IpcResult<void>>;
-  play(sampleId: number, gain: number, group: number, voiceKey: number): void;
-  choke(group: number, fadeMs: number): void;
+  play(sampleId: number, gain: number, group: number, voiceKey: number, chokeGroup: number): void;
   master(gain: number): void;
   onEvent(cb: (event: NativeBridgeEvent) => void): () => void;
 }
@@ -64,7 +67,7 @@ declare global {
 const FAILURE_FOR_CODE: Record<string, NativeFailure> = {
   missing: 'missing',
   crashed: 'crashed',
-  timeout: 'crashed',
+  timeout: 'timeout',
 };
 
 async function unwrap<T>(p: Promise<IpcResult<T>>): Promise<T> {
@@ -87,8 +90,7 @@ export function createIpcBridge(api: NativeIpcApi): NativeBridge {
     shutdown: async () => {
       await unwrap(api.shutdown());
     },
-    play: (id, gain, group, key) => api.play(id, gain, group, key),
-    choke: (group, fadeMs) => api.choke(group, fadeMs),
+    play: (id, gain, group, key, chokeGroup) => api.play(id, gain, group, key, chokeGroup),
     master: (gain) => api.master(gain),
     onEvent: (cb) => api.onEvent(cb),
   };
@@ -96,7 +98,6 @@ export function createIpcBridge(api: NativeIpcApi): NativeBridge {
 
 /** Allowance for the device and driver on top of the engine's own buffer. */
 export const NATIVE_DEVICE_ALLOWANCE_MS = 3;
-const CHOKE_FADE_MS = VOICE_FADE_S * 1000;
 /** The engine's sample id range is 0..16383. */
 const MAX_SAMPLES = 16384;
 const SUPERSEDED = 'Kit load superseded';
@@ -120,17 +121,28 @@ export class NativeAudioEngine implements AudioEngine {
   private unsubscribe: (() => void) | null = null;
   private failureCb: ((failure: NativeFailure) => void) | null = null;
   private stopTimer: ReturnType<typeof setTimeout> | null = null;
+  private deviceChangeCb: (() => void) | null = null;
+  /** Bumped by every start and release: a start that finishes after a newer one is ignored. */
+  private gen = 0;
 
   constructor(private readonly bridge: NativeBridge, private readonly fetchFn: typeof fetch = (...a) => fetch(...a)) {}
 
   /** Opens the device (closing any open one first). Throws NativeEngineError on failure. */
   async start(mode: NativeMode, deviceName: string | null): Promise<NativeOpened> {
     if (!this.unsubscribe) this.unsubscribe = this.bridge.onEvent((e) => this.onEvent(e));
+    const gen = ++this.gen;
     this.active = true;
     this.cancelStopCheck();
     this.opened = null;
     this.mode = null;
-    const opened = await this.bridge.open(mode, deviceName);
+    let opened: NativeOpened;
+    try {
+      opened = await this.bridge.open(mode, deviceName);
+    } catch (e) {
+      const failure = e instanceof NativeEngineError ? e.failure : 'open-failed';
+      throw new NativeEngineError(failure, e instanceof Error ? e.message : String(e), deviceName);
+    }
+    if (gen !== this.gen) throw new Error('Engine start superseded');
     this.mode = mode;
     this.opened = opened;
     // A master sent before the sidecar was running was dropped; send it again.
@@ -156,8 +168,14 @@ export class NativeAudioEngine implements AudioEngine {
     this.failureCb = cb;
   }
 
+  /** The device was rerouted or restarted: the latency readout should start over. */
+  onDeviceChange(cb: () => void): void {
+    this.deviceChangeCb = cb;
+  }
+
   /** Quits the sidecar: frees its sample memory and releases the device. */
   async release(): Promise<void> {
+    this.gen++;
     this.active = false;
     this.cancelStopCheck();
     this.loadSeq++;
@@ -178,7 +196,7 @@ export class NativeAudioEngine implements AudioEngine {
     void this.bridge
       .stats()
       .then((s) => {
-        if (this.opened && typeof s.bufferMs === 'number' && Number.isFinite(s.bufferMs)) {
+        if (this.opened && typeof s.bufferMs === 'number' && Number.isFinite(s.bufferMs) && s.bufferMs > 0) {
           this.opened = { ...this.opened, bufferMs: s.bufferMs };
         }
       })
@@ -190,6 +208,7 @@ export class NativeAudioEngine implements AudioEngine {
     switch (e.type) {
       case 'rerouted':
         this.refreshLatency();
+        this.deviceChangeCb?.();
         return;
       case 'stopped':
         // Not terminal yet: a default-device change sends started right after.
@@ -206,6 +225,7 @@ export class NativeAudioEngine implements AudioEngine {
         // A master sent while the device was down was dropped.
         this.bridge.master(this.masterVolume);
         this.refreshLatency();
+        this.deviceChangeCb?.();
         return;
       case 'exit':
         if (e.expected) return;
@@ -232,8 +252,10 @@ export class NativeAudioEngine implements AudioEngine {
     try {
       await this.start(mode, name);
     } catch (e) {
-      if (name === null) throw e;
-      // Back to the default device; if even that fails, the NativeEngineError goes up for fallback.
+      // Exclusive never retries on the default device: that would take over a device the user
+      // did not choose. The NativeEngineError goes up and the app steps down to Low latency.
+      if (name === null || mode === 'exclusive') throw e;
+      // Shared: back to the default device; if even that fails, the error goes up for fallback.
       await this.start(mode, null);
       throw new Error(e instanceof Error ? e.message : String(e));
     }
@@ -283,7 +305,10 @@ export class NativeAudioEngine implements AudioEngine {
         await this.bridge.load(i, sampleUrl(path));
       } catch (e) {
         if (!current()) throw new Error(SUPERSEDED);
-        throw new Error(`Failed to load sample ${path}: ${e instanceof Error ? e.message : String(e)}`);
+        const message = `Failed to load sample ${path}: ${e instanceof Error ? e.message : String(e)}`;
+        // The engine died or hung: a native failure (fallback). A bad file is a kit error.
+        if (e instanceof NativeEngineError && e.failure !== 'open-failed') throw new NativeEngineError(e.failure, message);
+        throw new Error(message);
       }
       ids.set(path, i);
       onProgress?.({ loaded: i + 1, total });
@@ -302,7 +327,6 @@ export class NativeAudioEngine implements AudioEngine {
     if (!plan) return;
     const id = this.sampleIds.get(plan.path);
     if (id === undefined) return;
-    if (plan.chokeGroup !== null) this.bridge.choke(plan.chokeGroup, CHOKE_FADE_MS);
-    this.bridge.play(id, plan.gain, plan.chokedBy ?? -1, this.voiceKeys.get(plan.key) ?? 0);
+    this.bridge.play(id, plan.gain, plan.chokedBy ?? -1, this.voiceKeys.get(plan.key) ?? 0, plan.chokeGroup ?? -1);
   }
 }

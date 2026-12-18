@@ -10,15 +10,8 @@ import './styles/kit-customizer.css';
 
 import { MIDIManager } from './midi/midi-manager';
 import { AudioEngine, WebAudioEngine } from './audio/audio-engine';
-import { NativeAudioEngine, NativeEngineError, createIpcBridge } from './audio/native-audio-engine';
-import {
-	AudioEngineMode,
-	NATIVE_MODE_FOR,
-	activateMode,
-	failureReason,
-	fallbackFor,
-	translateDeviceId,
-} from './audio/engine-switch';
+import { NativeAudioEngine, createIpcBridge } from './audio/native-audio-engine';
+import { EngineController } from './audio/engine-controller';
 import { StageScene } from './scene/stage-scene';
 import { DeviceSelector } from './ui/device-selector';
 import { MappingEditor } from './ui/mapping-editor';
@@ -59,7 +52,6 @@ const KEYBOARD_MAP: Record<string, DrumPieceId> = {
 };
 
 const DEFAULT_VELOCITY = 96;
-const SUPERSEDED = 'Kit load superseded';
 const SAVE_DEBOUNCE_MS = 300;
 
 const app = document.getElementById('app');
@@ -79,13 +71,11 @@ const pieceNameById = new Map(DRUM_PIECES.map((piece) => [piece.id, piece.name])
 
 const midiManager = new MIDIManager();
 // Audio engine switch (Settings → Sound → Audio engine): Standard is Web Audio, Low latency and
-// Ultra low are the native sidecar in WASAPI shared / exclusive mode. `audio` is the active one.
+// Ultra low are the native sidecar in WASAPI shared / exclusive mode. The controller owns the
+// active engine (engines.audio); see engine-controller.ts.
 const webAudio = new WebAudioEngine();
 const nativeAudio = window.nativeAudio ? new NativeAudioEngine(createIpcBridge(window.nativeAudio)) : null;
-let audio: AudioEngine = webAudio;
-let activeEngine: AudioEngineMode = 'standard';
 let nativeAvailable = false;
-let switchToken = 0;
 
 // Live pad-to-sound latency readout in the header toolbar (next to the device status).
 const latencyMeter = new LatencyMeter();
@@ -93,7 +83,7 @@ const toolbarEl = document.getElementById('toolbar');
 const latencyChip = toolbarEl ? new LatencyChip(toolbarEl) : null;
 let latencyFrame = 0;
 const recordLatency = (midiTimestamp: number): void => {
-	latencyMeter.record(performance.now() - midiTimestamp, audio.outputLatencyMs());
+	latencyMeter.record(performance.now() - midiTimestamp, engines.audio.outputLatencyMs());
 	if (latencyFrame || !latencyChip) return;
 	latencyFrame = requestAnimationFrame(() => {
 		latencyFrame = 0;
@@ -127,7 +117,6 @@ let mappingEditor: MappingEditor | null = null;
 let profilesPanel: MappingProfilesPanel | null = null;
 let selectedDeviceId: string | null = null;
 let devicesCache: { id: string; name: string }[] = [];
-let loadToken = 0;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
 const setOverlayVisible = (visible: boolean): void => {
@@ -203,6 +192,7 @@ const loadPadMap = async (): Promise<PadMap | null> => {
 // --- Sound settings ---
 
 const applyVolumes = (values: SoundSettingsValues): void => {
+	const audio: AudioEngine = engines.audio;
 	audio.setMasterVolume(values.master);
 	for (const { id } of DRUM_PIECES) audio.setPieceVolume(id, values.pieces[id] ?? 1);
 };
@@ -215,101 +205,24 @@ const saveSoundSettingsSoon = (): void => {
 	}, SAVE_DEBOUNCE_MS);
 };
 
-const loadKit = async (kitId: string): Promise<void> => {
-	const token = ++loadToken;
-	const current = (): boolean => token === loadToken;
-	soundSettings?.setError(null);
-	soundSettings?.setLoading({ loaded: 0, total: 0 });
-	try {
-		await audio.loadKit(kitId, (p) => {
-			if (current()) soundSettings?.setLoading(p);
-		});
-		if (!current()) return;
-		soundSettings?.setLoading(null);
-		soundSettings?.setCredits(audio.currentCredits());
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		if (message === SUPERSEDED || !current()) return;
-		soundSettings?.setLoading(null);
-		soundSettings?.setError(message);
-	}
-};
-
 const resetLatency = (): void => {
 	latencyMeter.reset();
 	latencyChip?.show(null);
 };
 
-const applyOutputDevice = async (deviceId: string | null): Promise<void> => {
-	try {
-		await audio.setOutputDevice(deviceId);
-		soundSettings?.setError(null);
-	} catch (error) {
-		if (error instanceof NativeEngineError && activeEngine !== 'standard') {
-			// Even the default device failed in this mode: fall back like any native failure.
-			onNativeFailure(error.failure, error.message);
-		} else {
-			soundSettings?.setError('Could not switch to that output device; using the system default.');
-		}
-	}
-	// The readout must reflect the new device, not the previous one.
-	resetLatency();
-};
-
-/**
- * Swaps the audio engine: starts the requested mode (falling back on failure), releases the other
- * engine (device and sample memory), carries the output device over by name, re-applies volumes
- * and reloads the current kit into the new engine.
- */
-const switchEngine = async (requested: AudioEngineMode, priorReason: string | null = null): Promise<void> => {
-	const token = ++switchToken;
-	soundSettings?.setEngineBusy(true);
-	resetLatency();
-	try {
-		const webDevices = await webAudio.listOutputDevices().catch(() => []);
-		// Native engines open the device by name.
-		const deviceName = translateDeviceId(soundValues.outputDeviceId, 'native', webDevices);
-		// Close Chromium's stream first: Ultra low needs the device to itself. If every native mode
-		// fails, Standard reopens it lazily and the kit is reloaded below.
-		if (requested !== 'standard') await webAudio.release();
-		const { mode, reason } = await activateMode(requested, async (m) => {
-			if (m === 'standard') return;
-			if (!nativeAudio || !nativeAvailable) throw new NativeEngineError('missing', 'Native engine not built');
-			await nativeAudio.start(NATIVE_MODE_FOR[m], deviceName);
-		});
-		if (token !== switchToken) return;
-
-		if (mode === 'standard') await nativeAudio?.release();
-		audio = mode === 'standard' ? webAudio : nativeAudio!;
-		activeEngine = mode;
-		soundSettings?.setActiveEngine(mode, reason ?? priorReason);
-
-		const deviceId =
-			mode === 'standard' ? translateDeviceId(soundValues.outputDeviceId, 'web', webDevices) : deviceName;
-		if (deviceId !== soundValues.outputDeviceId) {
-			soundValues = { ...soundValues, outputDeviceId: deviceId };
-			saveSoundSettingsSoon();
-		}
-		if (mode === 'standard' && deviceId) await applyOutputDevice(deviceId);
-		void soundSettings?.setOutputDeviceId(deviceId);
-		applyVolumes(soundValues);
-		resetLatency();
-		if (soundValues.kitId && audio.currentKitId() !== soundValues.kitId) await loadKit(soundValues.kitId);
-		else soundSettings?.setCredits(audio.currentCredits());
-	} catch (error) {
-		soundSettings?.setError(error instanceof Error ? error.message : String(error));
-	} finally {
-		if (token === switchToken) soundSettings?.setEngineBusy(false);
-	}
-};
-
-/** A native mode failed while in use (device lost, crash): fall back and say why. */
-const onNativeFailure = (failure: NativeEngineError['failure'], detail = ''): void => {
-	if (activeEngine === 'standard') return;
-	const next = fallbackFor(activeEngine, failure);
-	void switchEngine(next, failureReason(activeEngine, failure, detail, next));
-};
-nativeAudio?.onFailure((failure) => onNativeFailure(failure));
+const engines = new EngineController({
+	web: webAudio,
+	native: nativeAudio,
+	nativeAvailable: () => nativeAvailable,
+	ui: () => soundSettings,
+	values: () => soundValues,
+	updateValues: (patch) => {
+		soundValues = { ...soundValues, ...patch };
+		saveSoundSettingsSoon();
+	},
+	applyVolumes: () => applyVolumes(soundValues),
+	resetLatency,
+});
 
 const setupSound = async (): Promise<void> => {
 	let kits: KitInfo[] = [];
@@ -324,12 +237,12 @@ const setupSound = async (): Promise<void> => {
 	if (initialKit) soundValues.kitId = initialKit.id;
 
 	nativeAvailable = nativeAudio ? await nativeAudio.available() : false;
-	soundSettings = new SoundSettings(soundContainer, kits, soundValues, () => audio.listOutputDevices());
+	soundSettings = new SoundSettings(soundContainer, kits, soundValues, () => engines.audio.listOutputDevices());
 	soundSettings.render();
 	soundSettings.setNativeAvailable(nativeAvailable);
 	soundSettings.setError(listError);
 	soundSettings.onRunSetup(() => openSetup());
-	soundSettings.onEngineSelect((mode) => void switchEngine(mode));
+	soundSettings.onEngineSelect((mode) => void engines.switchEngine(mode));
 	soundSettings.onChange((values) => {
 		const kitChanged = values.kitId !== soundValues.kitId;
 		const deviceChanged = values.outputDeviceId !== soundValues.outputDeviceId;
@@ -337,13 +250,13 @@ const setupSound = async (): Promise<void> => {
 		soundValues = values;
 		applyVolumes(values);
 		saveSoundSettingsSoon();
-		if (deviceChanged) void applyOutputDevice(values.outputDeviceId);
-		if (kitChanged && values.kitId) void loadKit(values.kitId);
+		if (deviceChanged) void engines.setOutputDevice(values.outputDeviceId);
+		if (kitChanged && values.kitId) void engines.changeKit(values.kitId);
 	});
 
 	// Starts the saved engine (falling back if needed), applies volumes and the device, loads the kit.
 	// With no kits, SoundSettings shows the fetch-kits message and no kit is loaded.
-	await switchEngine(soundValues.audioEngine);
+	await engines.switchEngine(soundValues.audioEngine);
 };
 
 // --- Kit look ---
@@ -409,7 +322,7 @@ const setupCustomizer = (
 // --- Hits ---
 
 const playHit = (hit: PadHit, velocity: number): void => {
-	audio.play(hit, velocity);
+	engines.audio.play(hit, velocity);
 	scene.hit(hit.piece, velocity);
 	updateLastHit(hit, velocity);
 };

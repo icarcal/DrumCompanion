@@ -55,16 +55,22 @@ export class WebAudioEngine implements AudioEngine {
   private voices = new Map<SoundKey, Voice[]>();
   private loadSeq = 0;
   private outputDeviceId: string | null = null;
+  /** After release() nothing may reopen the device until acquire() (another engine owns it). */
+  private released = false;
 
-  constructor(ctx?: AudioContext, private fetchFn: typeof fetch = (...a) => fetch(...a)) {
+  constructor(
+    ctx?: AudioContext,
+    private fetchFn: typeof fetch = (...a) => fetch(...a),
+    // latencyHint 0 asks for the smallest buffer the device allows. 'interactive' left some
+    // outputs (e.g. S/PDIF) at 42 ms where 0 gets 12 ms; 0 was never worse in measurements.
+    private makeCtx: () => AudioContext = () => new AudioContext({ latencyHint: 0 }),
+  ) {
     this.ctx = ctx ?? null;
   }
 
   private ensureCtx(): AudioContext {
     if (!this.ctx) {
-      // latencyHint 0 asks for the smallest buffer the device allows. 'interactive' left some
-      // outputs (e.g. S/PDIF) at 42 ms where 0 gets 12 ms; 0 was never worse in measurements.
-      this.ctx = new AudioContext({ latencyHint: 0 });
+      this.ctx = this.makeCtx();
       if (this.outputDeviceId) {
         // Context exists now: apply the remembered device; on failure stay on the default.
         (this.ctx as SinkContext).setSinkId(this.outputDeviceId).catch(() => {
@@ -125,6 +131,7 @@ export class WebAudioEngine implements AudioEngine {
   }
 
   async loadKit(kitId: string, onProgress?: (p: LoadProgress) => void): Promise<void> {
+    if (this.released) throw new Error('Audio engine released');
     const ctx = this.ensureCtx();
     const token = ++this.loadSeq;
     const { kit, sampleUrl } = await fetchKitDefinition(this.fetchFn, kitId);
@@ -162,7 +169,7 @@ export class WebAudioEngine implements AudioEngine {
 
   play(hit: PadHit, velocity: number): void {
     const kit = this.kit;
-    if (!kit) return;
+    if (!kit || this.released) return;
     const ctx = this.ensureCtx();
     const plan = planHit(kit, hit, velocity, this.rr, this.pieceVolume.get(hit.piece) ?? 1);
     const buffer = plan && this.buffers.get(plan.path);
@@ -198,8 +205,14 @@ export class WebAudioEngine implements AudioEngine {
     source.start(0);
   }
 
+  /** Allows this engine to open the device again (Standard is becoming the active engine). */
+  acquire(): void {
+    this.released = false;
+  }
+
   /** Closes the AudioContext (frees the output device for exclusive mode) and drops the samples. */
   async release(): Promise<void> {
+    this.released = true;
     this.loadSeq++;
     this.kit = null;
     this.buffers = new Map();
