@@ -11,7 +11,8 @@
     "make": "electron-forge make",
     "publish": "electron-forge publish",
     "lint": "eslint --ext .ts,.tsx .",
-    "test": "jest"
+    "test": "jest",
+    "fetch-kits": "node scripts/fetch-kits.mjs"
   },
   "keywords": [],
   "author": {

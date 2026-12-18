@@ -1,0 +1,18 @@
+[
+  {
+    "id": "avl-black-pearl",
+    "name": "AVL Drumkits - Black Pearl",
+    "url": "https://www.bandshed.net/sounds/AVLDrumkits_SFZ/BLACK_PEARL_2023_repack.zip",
+    "archive": "zip",
+    "subdir": "",
+    "license": "CC BY-SA 3.0 (Glen MacArthur, https://www.bandshed.net/avldrumkits/)"
+  },
+  {
+    "id": "salamander",
+    "name": "Salamander Drumkit",
+    "url": "https://archive.org/download/SalamanderDrumkit/salamanderDrumkit.tar.bz2",
+    "archive": "tar.bz2",
+    "subdir": "",
+    "license": "CC BY-SA 3.0 (Alexander Holm, https://archive.org/details/SalamanderDrumkit)"
+  }
+]

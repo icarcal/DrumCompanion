@@ -5,6 +5,7 @@ declare global {
     electronAPI: {
       saveSettings: (key: string, value: unknown) => Promise<void>;
       loadSettings: (key: string) => Promise<unknown>;
+      listKits: () => Promise<{ id: string; name: string; credits: string }[]>;
     };
   }
 }
