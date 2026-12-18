@@ -32,7 +32,8 @@ import type { HihatState, PadHit, PadMap } from './pads/pad-types';
 import type { KitInfo } from '../main/kit-protocol';
 import { TipsButton } from './ui/tips-button';
 import { KitCustomizer } from './ui/kit-customizer';
-import { parseKitLook, type KitLook } from './scene/kit-look';
+import type { KitLook } from './scene/kit-look';
+import { assessStoredLook } from './looks/stored-look';
 import { assessStoredPresets, serializePresets, type UserLookPreset } from './looks/look-presets-store';
 
 const KEYBOARD_MAP: Record<string, DrumPieceId> = {
@@ -255,15 +256,26 @@ const setupSound = async (): Promise<void> => {
 
 let lookSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingLook: KitLook | null = null;
+/** False when the stored look could not be read: never overwrite it this session. */
+let lookCanSave = true;
+/** The raw stored look when it needed fallbacks; written once before the first save. */
+let lookBackup: unknown = undefined;
 
 const flushLook = (): void => {
 	if (lookSaveTimer) clearTimeout(lookSaveTimer);
 	lookSaveTimer = null;
-	if (pendingLook) void save('kitLook', pendingLook);
+	const look = pendingLook;
 	pendingLook = null;
+	if (!look || !lookCanSave) return;
+	if (lookBackup !== undefined) {
+		void save('kitLookBackup', lookBackup);
+		lookBackup = undefined;
+	}
+	void save('kitLook', look);
 };
 
 const saveLookSoon = (look: KitLook): void => {
+	if (!lookCanSave) return;
 	pendingLook = look;
 	if (lookSaveTimer) clearTimeout(lookSaveTimer);
 	lookSaveTimer = setTimeout(flushLook, SAVE_DEBOUNCE_MS);
@@ -415,11 +427,15 @@ const init = async (): Promise<void> => {
 		load('soundSettings'),
 		readStrict('mappingProfiles'),
 		load('activeMappingProfile'),
-		load('kitLook'),
+		readStrict('kitLook'),
 		readStrict('kitLookPresets'),
 	]);
 	// A missing or malformed look falls back field by field to the default (parseKitLook never throws).
-	const look = parseKitLook(storedLook);
+	const assessedLook = assessStoredLook(storedLook);
+	const look = assessedLook.look;
+	lookCanSave = assessedLook.canSave;
+	lookBackup = assessedLook.backup;
+	if (!lookCanSave) console.warn('DrumCompanion: the saved kit look could not be read; look changes will not be saved this session.');
 	scene.applyLook(look);
 	soundValues = parseSoundSettings(storedSound);
 	if (storedPadMap) setPadMap(storedPadMap, false);
