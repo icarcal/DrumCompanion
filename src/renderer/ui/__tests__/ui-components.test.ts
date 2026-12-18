@@ -453,6 +453,37 @@ describe('SettingsPanel', () => {
     expect(panel.isVisible()).toBe(true);
   });
 
+  it('closes when clicking outside the panel', () => {
+    panel.open();
+    document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    expect(panel.isVisible()).toBe(false);
+  });
+
+  it('stays open when clicking inside the panel', () => {
+    panel.open();
+    const inside = container.querySelector('.settings-panel .sound-settings') as HTMLElement;
+    inside.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    expect(panel.isVisible()).toBe(true);
+  });
+
+  it('the gear button still toggles closed (no reopen from the outside-click handler)', () => {
+    panel.open();
+    const gear = container.querySelector('.settings-toggle') as HTMLButtonElement;
+    gear.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    gear.click();
+    expect(panel.isVisible()).toBe(false);
+  });
+
+  it('stops listening for outside clicks after destroy', () => {
+    panel.open();
+    const spy = jest.spyOn(panel, 'close');
+    panel.destroy();
+    spy.mockClear();
+    document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    expect(spy).not.toHaveBeenCalled();
+    panel = new SettingsPanel(container, new DeviceSelector(document.createElement('div')), document.createElement('div'), new MappingEditor(document.createElement('div'), GM_DRUM_MAP));
+  });
+
   it('toggle closes an open panel', () => {
     panel.toggle(); // open
     panel.toggle(); // close

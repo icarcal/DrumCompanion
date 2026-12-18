@@ -89,8 +89,9 @@ export class SettingsPanel {
 
     this.container.appendChild(this.panel);
 
-    // Start closed
+    // Start closed; clicking anywhere outside the panel (and its gear button) closes it.
     this.close();
+    document.addEventListener('pointerdown', this.handleOutsidePointer);
   }
 
   private handleToggleClick = (): void => {
@@ -119,7 +120,15 @@ export class SettingsPanel {
     return this.isOpen;
   }
 
+  private handleOutsidePointer = (event: Event): void => {
+    if (!this.isOpen) return;
+    const target = event.target as Node | null;
+    if (target && (this.panel.contains(target) || this.toggleBtn.contains(target))) return;
+    this.close();
+  };
+
   destroy(): void {
+    document.removeEventListener('pointerdown', this.handleOutsidePointer);
     this.toggleBtn.removeEventListener('click', this.handleToggleClick);
     if (this.panel.parentNode) {
       this.panel.parentNode.removeChild(this.panel);
