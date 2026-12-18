@@ -70,6 +70,9 @@ export function devRootFor(appPath: string): string {
     : appPath;
 }
 
+const notFound = (): Response =>
+  new Response('Not found', { status: 404, headers: { 'Access-Control-Allow-Origin': '*' } });
+
 /** Serves a kit:// request: 404 for rejected paths or fetch failures, CORS-enabled otherwise. */
 export async function handleKitRequest(
   kitsRoot: string,
@@ -77,13 +80,13 @@ export async function handleKitRequest(
   fetchFile: (fileUrl: string) => Promise<Response>
 ): Promise<Response> {
   const resolved = resolveKitPath(kitsRoot, url);
-  if (!resolved) return new Response('Not found', { status: 404 });
+  if (!resolved) return notFound();
   try {
     const res = await fetchFile(pathToFileURL(resolved).toString());
     const headers = new Headers(res.headers);
     headers.set('Access-Control-Allow-Origin', '*');
     return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
   } catch {
-    return new Response('Not found', { status: 404 });
+    return notFound();
   }
 }

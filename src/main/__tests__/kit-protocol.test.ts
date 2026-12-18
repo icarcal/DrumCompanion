@@ -60,10 +60,12 @@ describe('handleKitRequest', () => {
   it('404 for rejected path', async () => {
     const res = await handleKitRequest(root, 'kit://x/../../s', ok);
     expect(res.status).toBe(404);
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
   });
   it('404 when fetchFile rejects', async () => {
     const res = await handleKitRequest(root, 'kit://x/a.flac', () => Promise.reject(new Error('ENOENT')));
     expect(res.status).toBe(404);
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
   });
   it('passes status/body and adds CORS header', async () => {
     const res = await handleKitRequest(root, 'kit://x/a.flac', () =>
