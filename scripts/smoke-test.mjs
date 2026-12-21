@@ -13,7 +13,13 @@ const LIMIT_MS = 55_000;
 const deadline = Date.now() + LIMIT_MS;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const profile = mkdtempSync(join(tmpdir(), 'drumcompanion-smoke-'));
-const app = spawn(exe, ['--remote-debugging-port=0', `--user-data-dir=${profile}`], {
+const flags = [
+  '--remote-debugging-port=0',
+  `--user-data-dir=${profile}`,
+  '--disable-backgrounding-occluded-windows',
+  '--disable-features=CalculateNativeWinOcclusion',
+];
+const app = spawn(exe, flags, {
   env: { ...process.env, APPDATA: profile },
   stdio: ['ignore', 'ignore', 'pipe'],
 });
