@@ -1,7 +1,7 @@
 {
   "name": "drum-companion",
   "productName": "DrumCompanion",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Real-time MIDI drum kit visualizer",
   "main": ".webpack/main",
   "private": true,
