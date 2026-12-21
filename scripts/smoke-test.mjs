@@ -58,6 +58,14 @@ function connect(url) {
   });
 }
 
+const AUDIO_PROBE = `(async () => {
+  const opened = await window.nativeAudio.open('shared', null);
+  await new Promise((r) => setTimeout(r, 1000));
+  const stats = await window.nativeAudio.stats();
+  await window.nativeAudio.shutdown();
+  return { opened, stats };
+})()`;
+
 const PROBE = `(async () => ({
   platform: window.electronAPI.platform,
   kits: (await window.electronAPI.listKits()).map((k) => k.id),
@@ -71,7 +79,7 @@ let failed = false;
 try {
   const port = await until('the debugging port', () => /DevTools listening on ws:\/\/[^:]+:(\d+)/.exec(log)?.[1]);
   const page = await until('the window', async () => {
-    const targets = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).catch(() => []);
+    const targets = await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(3_000) }).then((r) => r.json()).catch(() => []);
     return targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl);
   });
   const window = await connect(page.webSocketDebuggerUrl);
@@ -80,7 +88,9 @@ try {
   await until('the sound settings', () => evaluate(`document.querySelectorAll('.engine-btn').length > 0`));
   const got = await evaluate(PROBE);
   console.log(JSON.stringify(got, null, 2));
-  await sleep(4_000);
+  const audio = got.devices.value?.length ? await evaluate(AUDIO_PROBE) : null;
+  console.log(audio ? JSON.stringify(audio, null, 2) : 'no output device: skipping the audio check');
+  await sleep(3_000);
   if (screenshot) {
     const { data } = await window.call('Page.captureScreenshot', { format: 'png' });
     writeFileSync(screenshot, Buffer.from(data, 'base64'));
@@ -92,6 +102,7 @@ try {
     'the bundled kits are listed': got.kits.length >= 3,
     'the native engine is included': got.engine === 'ready',
     'the native engine starts and lists devices': got.devices.ok,
+    ...(audio && { 'the native engine plays to the default output': audio.opened.ok && audio.stats.value?.callbacks > 0 }),
     [`the audio modes are ${modes}`]: got.modes.join() === modes,
     'the app is still running': app.exitCode === null && !app.signalCode,
   };

@@ -127,26 +127,13 @@ jobs:
       - name: Refresh the drum kit mappings
         run: npm run fetch-kits -- $BUNDLED_KITS
       - run: npm run make -- --arch=arm64,x64
-      - name: Start the packaged apps
+      - name: Start the packaged Apple Silicon app
         run: |
           mkdir smoke
           lipo native/bin/drum-engine -verify_arch arm64 x86_64
-          pids=()
-          for arch in arm64 x64; do
-            node scripts/smoke-test.mjs "out/DrumCompanion-darwin-$arch/DrumCompanion.app/Contents/MacOS/DrumCompanion" "smoke/$arch.png" > "smoke/$arch.log" 2>&1 &
-            pids+=($!)
-          done
-          failed=0
-          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
-          for arch in arm64 x64; do echo "== $arch"; cat "smoke/$arch.log"; done
-          exit $failed
-      - name: Check the signature survives the zip
-        run: |
-          for arch in arm64 x64; do
-            mkdir -p "$RUNNER_TEMP/unzipped/$arch"
-            ditto -x -k out/make/zip/darwin/$arch/*.zip "$RUNNER_TEMP/unzipped/$arch"
-            codesign --verify --deep --strict "$RUNNER_TEMP/unzipped/$arch/DrumCompanion.app"
-          done
+          ditto -x -k out/make/zip/darwin/arm64/*.zip "$RUNNER_TEMP/app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/app/DrumCompanion.app"
+          node scripts/smoke-test.mjs "$RUNNER_TEMP/app/DrumCompanion.app/Contents/MacOS/DrumCompanion" smoke/arm64.png
       - name: Collect the zips
         run: |
           version=$(node -p "require('./package.json').version")
@@ -165,14 +152,41 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: smoke-mac
+          name: smoke-mac-arm64
+          path: smoke
+          retention-days: 3
+          if-no-files-found: ignore
+
+  test-mac-intel:
+    needs: build-mac
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-mac
+          path: release
+      - name: Start the packaged Intel app
+        run: |
+          mkdir smoke
+          ditto -x -k release/DrumCompanion-darwin-x64-*.zip "$RUNNER_TEMP/app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/app/DrumCompanion.app"
+          node scripts/smoke-test.mjs "$RUNNER_TEMP/app/DrumCompanion.app/Contents/MacOS/DrumCompanion" smoke/x64.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-mac-x64
           path: smoke
           retention-days: 3
           if-no-files-found: ignore
 
   publish:
     if: github.ref_type == 'tag'
-    needs: [test, build, build-mac]
+    needs: [test, build, build-mac, test-mac-intel]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
