@@ -86,7 +86,7 @@ export class EngineController {
         if (stale()) throw new CancelledError('Engine start superseded');
         if (m === 'standard') return;
         const status = native ? this.deps.nativeStatus() : 'missing';
-        if (status === 'unsupported') throw new NativeEngineError('unsupported', 'Windows only');
+        if (status === 'unsupported') throw new NativeEngineError('unsupported', 'Unsupported system');
         if (!native || status !== 'ready') throw new NativeEngineError('missing', 'Native engine not built');
         await native.start(NATIVE_MODE_FOR[m], deviceName);
       });

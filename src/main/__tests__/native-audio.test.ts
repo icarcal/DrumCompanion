@@ -66,13 +66,15 @@ describe('LineSplitter', () => {
 });
 
 describe('engineExePathFor', () => {
-  it('uses native/bin in dev and resources when packaged, Windows only', () => {
+  it('uses native/bin in dev and resources when packaged, on Windows and macOS', () => {
     expect(engineExePathFor(false, 'C:/repo', 'C:/app/resources', 'win32')).toBe(
       path.join('C:/repo', 'native', 'bin', 'drum-engine.exe'),
     );
     expect(engineExePathFor(true, 'C:/repo', 'C:/app/resources', 'win32')).toBe(
       path.join('C:/app/resources', 'drum-engine.exe'),
     );
+    expect(engineExePathFor(false, '/repo', '/res', 'darwin')).toBe(path.join('/repo', 'native', 'bin', 'drum-engine'));
+    expect(engineExePathFor(true, '/repo', '/res', 'darwin')).toBe(path.join('/res', 'drum-engine'));
     expect(engineExePathFor(false, '/repo', '/res', 'linux')).toBeNull();
     expect(new NativeAudioSidecar({ exePath: null }).status()).toBe('unsupported');
   });

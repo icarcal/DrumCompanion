@@ -352,10 +352,10 @@ describe('EngineController', () => {
     expect(t.ui.setActiveEngine).toHaveBeenLastCalledWith('low', null, null);
   });
 
-  it('off Windows the native modes say they are Windows-only', async () => {
+  it('on an unsupported system the native modes say what they need', async () => {
     const t = setup({ supported: false });
     await t.controller.switchEngine('low');
     expect(t.native.start).not.toHaveBeenCalled();
-    expect(t.ui.setActiveEngine).toHaveBeenLastCalledWith('standard', 'Low latency modes are Windows-only. Using Standard.', null);
+    expect(t.ui.setActiveEngine).toHaveBeenLastCalledWith('standard', 'Low latency modes need Windows or macOS. Using Standard.', null);
   });
 });

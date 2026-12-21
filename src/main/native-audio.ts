@@ -52,7 +52,7 @@ export class LineSplitter {
   }
 }
 
-export const ENGINE_EXE = 'drum-engine.exe';
+const ENGINE_FILES: Record<string, string> = { win32: 'drum-engine.exe', darwin: 'drum-engine' };
 
 export const CHOKE_FADE_MS = 30;
 
@@ -62,8 +62,9 @@ export function engineExePathFor(
   resourcesPath: string,
   platform: string = process.platform,
 ): string | null {
-  if (platform !== 'win32') return null;
-  return isPackaged ? path.join(resourcesPath, ENGINE_EXE) : path.join(devRoot, 'native', 'bin', ENGINE_EXE);
+  const file = ENGINE_FILES[platform];
+  if (!file) return null;
+  return isPackaged ? path.join(resourcesPath, file) : path.join(devRoot, 'native', 'bin', file);
 }
 
 export function findDeviceIndex(devices: NativeDevice[], name: string | null): number {

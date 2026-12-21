@@ -10,6 +10,7 @@ import './styles/kit-customizer.css';
 import { MIDIManager } from './midi/midi-manager';
 import { WebAudioEngine } from './audio/audio-engine';
 import { NativeAudioEngine, createIpcBridge } from './audio/native-audio-engine';
+import { engineModesFor, supportedMode } from './audio/engine-switch';
 import { EngineController } from './audio/engine-controller';
 import { StageScene } from './scene/stage-scene';
 import { DeviceSelector } from './ui/device-selector';
@@ -199,7 +200,9 @@ const setupSound = async (): Promise<void> => {
 	if (initialKit) soundValues.kitId = initialKit.id;
 
 	if (nativeAudio) nativeStatus = await nativeAudio.status();
-	soundSettings = new SoundSettings(soundContainer, kits, soundValues, () => engines.audio.listOutputDevices(), quickSound);
+	const engineModes = engineModesFor(window.electronAPI.platform);
+	soundValues.audioEngine = supportedMode(soundValues.audioEngine, engineModes);
+	soundSettings = new SoundSettings(soundContainer, kits, soundValues, () => engines.audio.listOutputDevices(), quickSound, engineModes);
 	soundSettings.render();
 	soundSettings.setNativeStatus(nativeStatus);
 	soundSettings.setError(listError);

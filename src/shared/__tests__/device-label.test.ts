@@ -21,6 +21,12 @@ describe('normalizeDeviceLabel', () => {
     );
   });
 
+  it('strips the connection type Chromium appends on macOS', () => {
+    expect(normalizeDeviceLabel('MacBook Pro Speakers (Built-in)')).toBe('MacBook Pro Speakers');
+    expect(normalizeDeviceLabel('Default - AirPods (Bluetooth)')).toBe('AirPods');
+    expect(normalizeDeviceLabel('BlackHole 2ch (Virtual)')).toBe('BlackHole 2ch');
+  });
+
   it('only strips a real 4:4 hex id at the end', () => {
     expect(normalizeDeviceLabel('Mixer (12:34)')).toBe('Mixer (12:34)');
     expect(normalizeDeviceLabel('Thing (zzzz:0000)')).toBe('Thing (zzzz:0000)');

@@ -77,7 +77,7 @@ export const ptBR = {
   'Ultra low takes over the output device: other sound on it (YouTube, Spotify) is muted while it is on.': 'Ultrabaixa assume o dispositivo de saída: outros sons nele (YouTube, Spotify) ficam mudos enquanto estiver ligada.',
   'Ultra low has {device} to itself: other sound on it (YouTube, Spotify) is muted while this is on.': 'Ultrabaixa está usando {device} só para si: outros sons nele (YouTube, Spotify) ficam mudos enquanto estiver ligada.',
   'Native engine not built (npm run build:engine)': 'Motor nativo não compilado (npm run build:engine)',
-  'Low latency modes are Windows-only': 'Os modos de baixa latência só existem no Windows',
+  'Low latency modes need Windows or macOS': 'Os modos de baixa latência precisam do Windows ou do macOS',
   '{problem}. Using {engine}.': '{problem}. Usando {engine}.',
   'The native engine stopped unexpectedly. Using {engine}; pick the mode again to retry.': 'O motor nativo parou de repente. Usando {engine}; escolha o modo de novo para tentar outra vez.',
   'The native engine did not answer in time ({detail}). Using {engine}.': 'O motor nativo não respondeu a tempo ({detail}). Usando {engine}.',

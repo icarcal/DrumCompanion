@@ -4,7 +4,13 @@
 #define MA_NO_NODE_GRAPH
 #define MA_NO_RESOURCE_MANAGER
 #define MA_ENABLE_ONLY_SPECIFIC_BACKENDS
+#if defined(_WIN32)
 #define MA_ENABLE_WASAPI
+#elif defined(__APPLE__)
+#define MA_ENABLE_COREAUDIO
+#else
+#define MA_ENABLE_ALSA
+#endif
 #define MINIAUDIO_IMPLEMENTATION
 #include "vendor/miniaudio.h"
 
@@ -16,9 +22,35 @@
 #include <math.h>
 #include <errno.h>
 
+#if defined(_WIN32)
 #include <windows.h>
 #include <io.h>
 #include <fcntl.h>
+typedef CRITICAL_SECTION Lock;
+typedef HANDLE Thread;
+#define THREAD_FN(name) static DWORD WINAPI name(LPVOID arg)
+#define read_char(f) _getc_nolock(f)
+static void lock_init(Lock *l) { InitializeCriticalSection(l); }
+static void lock_enter(Lock *l) { EnterCriticalSection(l); }
+static void lock_leave(Lock *l) { LeaveCriticalSection(l); }
+static void sleep_ms(unsigned ms) { Sleep(ms); }
+static int thread_start(Thread *t, LPTHREAD_START_ROUTINE fn) { return (*t = CreateThread(NULL, 0, fn, NULL, 0, NULL)) != NULL; }
+static void thread_join(Thread t) { WaitForSingleObject(t, INFINITE); CloseHandle(t); }
+#else
+#include <pthread.h>
+#include <sched.h>
+#include <unistd.h>
+typedef pthread_mutex_t Lock;
+typedef pthread_t Thread;
+#define THREAD_FN(name) static void *name(void *arg)
+#define read_char(f) getc_unlocked(f)
+static void lock_init(Lock *l) { pthread_mutex_init(l, NULL); }
+static void lock_enter(Lock *l) { pthread_mutex_lock(l); }
+static void lock_leave(Lock *l) { pthread_mutex_unlock(l); }
+static void sleep_ms(unsigned ms) { if (ms) usleep(ms * 1000u); else sched_yield(); }
+static int thread_start(Thread *t, void *(*fn)(void *)) { return pthread_create(t, NULL, fn, NULL) == 0; }
+static void thread_join(Thread t) { pthread_join(t, NULL); }
+#endif
 #if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)
 #include <xmmintrin.h>
 #define HAVE_SSE_CSR 1
@@ -309,14 +341,14 @@ static Sample g_owned[MAX_SAMPLES];
 static uint64_t g_totalBytes = 0;
 static uint64_t g_hotErrors = 0;
 
-static CRITICAL_SECTION g_outLock;
+static Lock g_outLock;
 
 static void out_line(const char *s) {
-  EnterCriticalSection(&g_outLock);
+  lock_enter(&g_outLock);
   fputs(s, stdout);
   fputc('\n', stdout);
   fflush(stdout);
-  LeaveCriticalSection(&g_outLock);
+  lock_leave(&g_outLock);
 }
 
 static void json_escape(char *buf, size_t cap, const char *s) {
@@ -367,6 +399,10 @@ static void audio_cb(ma_device *d, void *out, const void *in, ma_uint32 frames) 
   (void)d; (void)in;
 #ifdef HAVE_SSE_CSR
   _mm_setcsr(_mm_getcsr() | 0x8040);
+#elif defined(__aarch64__)
+  uint64_t fpcr;
+  __asm__ volatile("mrs %0, fpcr" : "=r"(fpcr));
+  __asm__ volatile("msr fpcr, %0" : : "r"(fpcr | (1ull << 24)));
 #endif
   callback_body((float *)out, frames);
   uint32_t live = 0;
@@ -597,6 +633,7 @@ static void cmd_close(char *args) {
 static ma_result decoder_open(const char *utf8Path, ma_uint32 channels, ma_decoder *dec, char *err, size_t errCap) {
   ma_decoder_config dc = ma_decoder_config_init(ma_format_f32, channels, ENGINE_RATE);
   ma_result r;
+#if defined(_WIN32)
   int wlen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8Path, -1, NULL, 0);
   if (wlen <= 0) { snprintf(err, errCap, "load: path is not valid UTF-8"); return MA_INVALID_ARGS; }
   wchar_t *wpath = malloc((size_t)wlen * sizeof(wchar_t));
@@ -604,6 +641,9 @@ static ma_result decoder_open(const char *utf8Path, ma_uint32 channels, ma_decod
   MultiByteToWideChar(CP_UTF8, 0, utf8Path, -1, wpath, wlen);
   r = ma_decoder_init_file_w(wpath, &dc, dec);
   free(wpath);
+#else
+  r = ma_decoder_init_file(utf8Path, &dc, dec);
+#endif
   if (r != MA_SUCCESS) snprintf(err, errCap, "load: cannot decode: %s", ma_result_description(r));
   return r;
 }
@@ -699,7 +739,7 @@ static int unload_all(void) {
   if (count == 0) return 0;
 
   atomic_fetch_add(&g_killGen, 1);
-  while (atomic_load(&g_inCallback)) Sleep(0);
+  while (atomic_load(&g_inCallback)) sleep_ms(0);
   if (!g_devOpen) mixer_kill_all(&g_mixer);
 
   for (int i = 0; i < MAX_SAMPLES; i++) {
@@ -825,7 +865,7 @@ static void after_gen_check(void) {
   for (int i = 0; i < MAX_VOICES; i++)
     if (g_mixer.voices[i].active && g_mixer.voices[i].data[0] == POISON) atomic_fetch_add(&g_violations, 1);
 }
-static DWORD WINAPI fake_audio_thread(LPVOID arg) {
+THREAD_FN(fake_audio_thread) {
   (void)arg;
   static float buf[128 * CHANNELS];
   uint32_t rng = 12345;
@@ -835,8 +875,8 @@ static DWORD WINAPI fake_audio_thread(LPVOID arg) {
     atomic_fetch_add(&g_fakeCallbacks, 1);
     rng = rng * 1664525u + 1013904223u;
     uint32_t r = rng >> 24;
-    if (r < 1) Sleep(1);
-    else if (r < 64) Sleep(0);
+    if (r < 1) sleep_ms(1);
+    else if (r < 64) sleep_ms(0);
   }
   return 0;
 }
@@ -1038,7 +1078,8 @@ static int selftest(void) {
   g_testAfterGenCheck = after_gen_check;
   g_devOpen = 1;
   atomic_store(&g_fakeStop, 0);
-  HANDLE th = CreateThread(NULL, 0, fake_audio_thread, NULL, 0, NULL);
+  Thread th;
+  if (!thread_start(&th, fake_audio_thread)) { printf("FAIL: could not start a thread\n"); return 1; }
   int freedOk = 1;
   uint32_t rng = 777;
   for (int it = 0; it < 2000; it++) {
@@ -1049,10 +1090,9 @@ static int selftest(void) {
     if (unload_all() != 2) freedOk = 0;
   }
   int cbBefore = atomic_load(&g_fakeCallbacks);
-  while (atomic_load(&g_fakeCallbacks) < cbBefore + 2) Sleep(1);
+  while (atomic_load(&g_fakeCallbacks) < cbBefore + 2) sleep_ms(1);
   atomic_store(&g_fakeStop, 1);
-  WaitForSingleObject(th, INFINITE);
-  CloseHandle(th);
+  thread_join(th);
   g_devOpen = 0;
   g_testAfterGenCheck = NULL;
   g_sampleFree = sample_free_default;
@@ -1091,7 +1131,7 @@ static long read_line(char *line, size_t cap) {
   size_t n = 0;
   int ch;
   int overflow = 0;
-  while ((ch = _getc_nolock(stdin)) != EOF && ch != '\n') {
+  while ((ch = read_char(stdin)) != EOF && ch != '\n') {
     if (n + 1 < cap) line[n++] = (char)ch;
     else overflow = 1;
   }
@@ -1103,15 +1143,23 @@ static long read_line(char *line, size_t cap) {
 
 int main(int argc, char **argv) {
   mixer_init(&g_mixer);
-  InitializeCriticalSection(&g_outLock);
+  lock_init(&g_outLock);
   if (argc > 1 && strcmp(argv[1], "--selftest") == 0) return selftest();
 
+#if defined(_WIN32)
   _setmode(_fileno(stdin), _O_BINARY);
   _setmode(_fileno(stdout), _O_BINARY);
+#endif
   static char inbuf[1 << 16];
   setvbuf(stdin, inbuf, _IOFBF, sizeof inbuf);
 
+#if defined(_WIN32)
   ma_backend backends[] = { ma_backend_wasapi };
+#elif defined(__APPLE__)
+  ma_backend backends[] = { ma_backend_coreaudio };
+#else
+  ma_backend backends[] = { ma_backend_alsa };
+#endif
   g_ctxOk = ma_context_init(backends, 1, NULL, &g_ctx) == MA_SUCCESS;
 
   static char line[LINE_MAX_BYTES];
