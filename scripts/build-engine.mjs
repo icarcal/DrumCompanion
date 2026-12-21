@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const isWin = process.platform === 'win32';
-const zig = join(root, 'tools', 'zig', isWin ? 'zig.exe' : 'zig');
+const isMac = process.platform === 'darwin';
+const zig = join(root, 'tools', 'zig', 'zig.exe');
 const src = join(root, 'native', 'engine.c');
 const outDir = join(root, 'native', 'bin');
 const out = join(outDir, isWin ? 'drum-engine.exe' : 'drum-engine');
@@ -15,8 +16,8 @@ function fail(msg) {
   process.exit(1);
 }
 
-if (!isWin) fail('the native engine targets Windows (WASAPI) only.');
-if (!existsSync(zig)) {
+if (!isWin && !isMac) fail('the native engine targets Windows (WASAPI) and macOS (Core Audio) only.');
+if (isWin && !existsSync(zig)) {
   fail(
     `Zig was not found at ${zig}.\n` +
       'The native engine is compiled with a local Zig toolchain that is not committed.\n' +
@@ -25,13 +26,16 @@ if (!existsSync(zig)) {
 }
 
 mkdirSync(outDir, { recursive: true });
-const args = ['cc', '-O2', '-std=c11', '-Wall', '-Wextra', '-Wno-unused-function', '-DNDEBUG',
-  '-target', 'x86_64-windows-gnu', src, '-o', out, '-lole32'];
-console.log(`> ${['zig', ...args].join(' ')}`);
+const flags = ['-O2', '-Wall', '-Wextra', '-Wno-unused-function', '-DNDEBUG'];
+const [compiler, args] = isWin
+  ? [zig, ['cc', '-std=c11', ...flags, '-target', 'x86_64-windows-gnu', src, '-o', out, '-lole32']]
+  : ['clang', ['-std=gnu11', ...flags, '-ffp-contract=off', '-arch', 'arm64', '-arch', 'x86_64', '-mmacosx-version-min=12.0',
+      src, '-o', out, '-lpthread', '-lm']];
+console.log(`> ${[isWin ? 'zig' : compiler, ...args].join(' ')}`);
 const t0 = Date.now();
-const build = spawnSync(zig, args, { stdio: 'inherit', cwd: root });
-if (build.error) fail(`could not run zig: ${build.error.message}`);
-if (build.status !== 0) fail(`zig cc exited with code ${build.status}.`);
+const build = spawnSync(compiler, args, { stdio: 'inherit', cwd: root });
+if (build.error) fail(`could not run ${compiler}: ${build.error.message}`);
+if (build.status !== 0) fail(`the compiler exited with code ${build.status}.`);
 console.log(`built ${out} in ${((Date.now() - t0) / 1000).toFixed(1)} s\n`);
 
 console.log(`> drum-engine --selftest`);
