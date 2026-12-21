@@ -19,13 +19,9 @@ export interface AudioEngine {
   setPieceVolume(piece: DrumPieceId, v: number): void;
   currentKitId(): string | null;
   currentCredits(): string | null;
-  /** Output latency of the open device, in ms; null before audio starts. */
   outputLatencyMs(): number | null;
-  /** Route output to a device id; null or 'default' is the system default. Rejects if the device is unavailable. */
   setOutputDevice(deviceId: string | null): Promise<void>;
-  /** Audio output devices, without the Default/Communications duplicates. */
   listOutputDevices(): Promise<OutputDevice[]>;
-  /** Stop using the audio device and free the loaded samples (when switching engines). */
   release(): Promise<void>;
 }
 
@@ -43,7 +39,6 @@ interface Voice {
   fading: boolean;
 }
 
-/** AudioContext.setSinkId is not in this TS lib yet. */
 type SinkContext = AudioContext & { setSinkId(id: string): Promise<void> };
 
 export class WebAudioEngine implements AudioEngine {
@@ -57,14 +52,11 @@ export class WebAudioEngine implements AudioEngine {
   private voices = new Map<SoundKey, Voice[]>();
   private loadSeq = 0;
   private outputDeviceId: string | null = null;
-  /** After release() nothing may reopen the device until acquire() (another engine owns it). */
   private released = false;
 
   constructor(
     ctx?: AudioContext,
     private fetchFn: typeof fetch = (...a) => fetch(...a),
-    // latencyHint 0 asks for the smallest buffer the device allows. 'interactive' left some
-    // outputs (e.g. S/PDIF) at 42 ms where 0 gets 12 ms; 0 was never worse in measurements.
     private makeCtx: () => AudioContext = () => new AudioContext({ latencyHint: 0 }),
   ) {
     this.ctx = ctx ?? null;
@@ -74,7 +66,6 @@ export class WebAudioEngine implements AudioEngine {
     if (!this.ctx) {
       this.ctx = this.makeCtx();
       if (this.outputDeviceId) {
-        // Context exists now: apply the remembered device; on failure stay on the default.
         (this.ctx as SinkContext).setSinkId(this.outputDeviceId).catch(() => {
           this.outputDeviceId = null;
         });
@@ -207,12 +198,10 @@ export class WebAudioEngine implements AudioEngine {
     source.start(0);
   }
 
-  /** Allows this engine to open the device again (Standard is becoming the active engine). */
   acquire(): void {
     this.released = false;
   }
 
-  /** Closes the AudioContext (frees the output device for exclusive mode) and drops the samples. */
   async release(): Promise<void> {
     this.released = true;
     this.loadSeq++;

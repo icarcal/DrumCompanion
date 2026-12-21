@@ -4,7 +4,6 @@ import { SfzRegion } from './sfz-parser';
 
 export type SoundKey = `${DrumPieceId}:${PadZone}`;
 
-/** drumcompanion.json: maps each sound to the SFZ MIDI keys that play it. */
 export interface KitMapping {
   id: string;
   name: string;
@@ -13,7 +12,6 @@ export interface KitMapping {
   sounds: Partial<Record<SoundKey, number[]>>;
 }
 
-/** One velocity range; `samples` are the round robins in seq order. */
 export interface Layer {
   lovel: number;
   hivel: number;

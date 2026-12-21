@@ -2,7 +2,6 @@ import { parseKitLook, type KitLook } from '../scene/kit-look';
 import { createNamedList, type NamedItem } from '../storage/named-list';
 import { isObj } from '../../shared/parse';
 
-/** A kit look saved by the user. */
 export type UserLookPreset = NamedItem<'look', KitLook>;
 
 export const lookPresets = createNamedList({

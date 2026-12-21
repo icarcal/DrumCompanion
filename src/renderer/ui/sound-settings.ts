@@ -11,9 +11,7 @@ export interface SoundSettingsValues {
   master: number;
   pieces: Partial<Record<DrumPieceId, number>>;
   hihatThreshold: number;
-  /** Output device id for the current engine (the device name in the native modes); null is the system default. */
   outputDeviceId: string | null;
-  /** The audio engine the user picked (the active one may differ after a fallback). */
   audioEngine: AudioEngineMode;
 }
 
@@ -28,7 +26,6 @@ export const DEFAULT_SOUND_SETTINGS: SoundSettingsValues = {
 
 const VOLUME = { min: 0, max: 1 };
 
-/** Validates stored sound settings field by field; anything unreadable gets the default. */
 export function parseSoundSettings(data: unknown): SoundSettingsValues {
   const values: SoundSettingsValues = { ...DEFAULT_SOUND_SETTINGS, pieces: {} };
   if (!isObj(data)) return values;
@@ -60,7 +57,6 @@ const ENGINE_NOTES: Record<AudioEngineMode, string> = {
   ultra: 'Takes over the output device: other sound on it (YouTube, Spotify) is muted while this is on.',
 };
 
-/** Kit picker, volumes, hi-hat threshold, load status, credits and the pad-setup button. */
 export class SoundSettings {
   private values: SoundSettingsValues;
   private changeCb: ((values: SoundSettingsValues) => void) | null = null;
@@ -79,12 +75,10 @@ export class SoundSettings {
   private readonly engineMissingEl = SoundSettings.status('engine-missing');
   private readonly engineReasonEl = SoundSettings.status('engine-reason');
   private engineSelectCb: ((mode: AudioEngineMode) => void) | null = null;
-  /** The mode actually running (differs from values.audioEngine after a fallback). */
   private activeEngine: AudioEngineMode;
   private nativeStatus: NativeStatus = 'ready';
   private engineBusy = false;
   private lockPickers = false;
-  /** The device Ultra low has to itself, for the note. */
   private ultraDevice: string | null = null;
 
   constructor(
@@ -179,7 +173,6 @@ export class SoundSettings {
   }
 
   private engineRow(): HTMLElement {
-    // A div, not a <label>: a label would forward clicks on its text to the first button.
     const row = el('div', 'sound-row engine-row');
     const seg = el('div', 'kc-seg engine-seg');
     seg.setAttribute('role', 'radiogroup');
@@ -212,13 +205,12 @@ export class SoundSettings {
     if (this.isEngineDisabled(mode)) return;
     this.values.audioEngine = mode;
     this.activeEngine = mode;
-    this.ultraDevice = null; // named once the switch has opened it
+    this.ultraDevice = null;
     this.updateEngineControl();
     this.emit();
     this.engineSelectCb?.(mode);
   }
 
-  /** Radio group keys: arrows move to the next enabled option and select it (wrapping). */
   private onEngineKey(e: KeyboardEvent, from: AudioEngineMode): void {
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
     if (!step) return;
@@ -240,7 +232,6 @@ export class SoundSettings {
       const on = mode === this.activeEngine;
       button.classList.toggle('on', on);
       button.setAttribute('aria-checked', String(on));
-      // aria-disabled, not disabled: a disabled button would drop keyboard focus mid-switch.
       button.setAttribute('aria-disabled', String(this.isEngineDisabled(mode)));
       button.tabIndex = on ? 0 : -1;
     }
@@ -255,13 +246,11 @@ export class SoundSettings {
     this.outputSelect.disabled = this.engineBusy && this.lockPickers;
   }
 
-  /** Native options are disabled, with a note, unless the engine is ready. */
   setNativeStatus(status: NativeStatus): void {
     this.nativeStatus = status;
     this.updateEngineControl();
   }
 
-  /** Shows the running mode and, after a fallback, why. */
   setActiveEngine(mode: AudioEngineMode, reason: string | null, device: string | null = null): void {
     this.activeEngine = mode;
     this.ultraDevice = device;
@@ -270,19 +259,16 @@ export class SoundSettings {
     this.updateEngineControl();
   }
 
-  /** Locks the control and the kit/output pickers while an engine switch (and kit reload) runs. */
   setEngineBusy(busy: boolean, lockPickers = busy): void {
     this.engineBusy = busy;
     this.lockPickers = lockPickers;
     this.updateEngineControl();
   }
 
-  /** Called on every click, also on the mode already shown (that retries after a crash). */
   onEngineSelect(cb: (mode: AudioEngineMode) => void): void {
     this.engineSelectCb = cb;
   }
 
-  /** The engine changed and so did device ids: take the new id and reload the list. */
   async setOutputDeviceId(id: string | null): Promise<void> {
     this.values.outputDeviceId = id;
     await this.refreshDevices();
@@ -303,7 +289,6 @@ export class SoundSettings {
     const options = [{ id: 'default', label: 'System default' }, ...this.devices].map((d) => option(d.id, d.label));
     this.outputSelect.replaceChildren(...options);
     this.outputSelect.value = known ? saved : 'default';
-    // Only claim "not connected" once the device list has loaded.
     this.outputMissingEl.hidden = saved === null || known || this.devices.length === 0;
   }
 

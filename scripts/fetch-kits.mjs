@@ -1,9 +1,3 @@
-// Downloads the sampled drum kits listed in scripts/kits.json into ./kits/<id>/.
-// Usage: npm run fetch-kits
-// - Skips downloading kits whose folder already exists.
-// - Always refreshes kits/<id>/drumcompanion.json and adds LICENSE.txt if the kit has no license file.
-// - `subdir` (optional): folder inside the archive to use as the kit root.
-//   If empty and the archive has a single top-level folder, that folder is used.
 import { spawnSync } from 'node:child_process';
 import { createWriteStream, existsSync, readdirSync, statSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -17,7 +11,6 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const kitsDir = join(root, 'kits');
 const kits = JSON.parse(await readFile(join(root, 'scripts', 'kits.json'), 'utf8'));
 
-// Prefer the Windows-bundled bsdtar (handles zip/bz2); fall back to PATH `tar`.
 const tarBin =
   process.platform === 'win32' && process.env.SystemRoot
     ? join(process.env.SystemRoot, 'System32', 'tar.exe')
@@ -43,7 +36,6 @@ function kitRootIn(dir, subdir) {
   return dir;
 }
 
-// Copies the mapping and writes LICENSE.txt when the kit ships no license file.
 async function refreshMetadata(kit, target) {
   const mapping = join(root, 'scripts', 'kit-mappings', `${kit.id}.json`);
   if (existsSync(mapping)) {
@@ -82,7 +74,7 @@ for (const kit of kits) {
     try {
       await rename(src, target);
     } catch {
-      await cp(src, target, { recursive: true }); // cross-device
+      await cp(src, target, { recursive: true });
     }
     await refreshMetadata(kit, target);
     console.log(`[${kit.id}] done (license: ${kit.license})`);

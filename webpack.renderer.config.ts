@@ -16,8 +16,6 @@ export const rendererConfig: Configuration = {
   plugins,
   resolve: {
     extensions: ['.js', '.ts', '.jsx', '.tsx', '.css'],
-    // ts-loader emits require('three') (CommonJS -> three.cjs) while the three/examples/jsm addons
-    // import the ES module build. Point both at the ES build so the bundle holds one copy of three.
     alias: { three$: path.resolve(__dirname, 'node_modules/three/build/three.module.js') },
   },
 };

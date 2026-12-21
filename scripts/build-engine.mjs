@@ -1,5 +1,3 @@
-// Builds the native audio sidecar (native/engine.c -> native/bin/drum-engine.exe)
-// with the Zig toolchain in tools/zig, then runs its offline self-test.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';

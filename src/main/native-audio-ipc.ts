@@ -13,10 +13,6 @@ async function wrap<T>(fn: () => Promise<T>): Promise<NativeResult<T>> {
   }
 }
 
-/**
- * Bridges the sidecar to the renderer. Sample paths arrive as kit:// URLs and are resolved here
- * with the same root and traversal guard as the kit:// protocol: the renderer never sends raw paths.
- */
 export function registerNativeAudioIpc(
   ipcMain: IpcMain,
   sidecar: NativeAudioSidecar,
@@ -44,8 +40,6 @@ export function registerNativeAudioIpc(
   ipcMain.handle(IPC.native.stats, () => wrap(() => sidecar.stats()));
   ipcMain.handle(IPC.native.shutdown, () => wrap(() => sidecar.shutdown()));
 
-  // Hot path: fire-and-forget, one IPC message per hit. The sidecar validates the arguments.
-  // chokeGroup (optional, -1 = none) fades that group first, in the same stdin write.
   ipcMain.on(IPC.native.play, (_e, id: number, gain: number, group: number, key: number, chokeGroup?: number) => {
     sidecar.play(id, gain, group, key, typeof chokeGroup === 'number' ? chokeGroup : -1);
   });

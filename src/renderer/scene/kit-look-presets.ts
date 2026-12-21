@@ -1,13 +1,11 @@
 import { DEFAULT_LOOK, parseKitLook, type KitLook } from './kit-look';
 
-/** A built-in look. Ids are stable (stored when a user picks one); names are for display. */
 export interface LookPreset {
   id: string;
   name: string;
   look: KitLook;
 }
 
-/** Presets are written as partial looks; parseKitLook fills in the rest from the default. */
 const preset = (id: string, name: string, partial: unknown): LookPreset => ({ id, name, look: parseKitLook(partial) });
 
 export const BUILT_IN_PRESETS: readonly LookPreset[] = [

@@ -1,21 +1,12 @@
 import type { KitLook } from '../../scene/kit-look';
 import { button, el } from '../dom';
 
-/**
- * Small DOM builders for the Customize kit drawer. Every control registers a `sync` so the
- * drawer can refresh values after any change (undo, preset, another control) without rebuilding
- * the tab, which would drop a drag in progress.
- */
-
-/** `final` = false for continuous input (slider/color drag); true when the gesture ends. */
 export type Edit = (mutate: (look: KitLook) => void, final: boolean) => void;
 
 export interface Ctx {
   look: () => KitLook;
   edit: Edit;
-  /** Closes the open undo gesture (a continuous control lost focus). */
   end: () => void;
-  /** Registers a function run after every look change. */
   sync: (fn: (look: KitLook) => void) => void;
 }
 
@@ -34,7 +25,6 @@ function row(label: string, control: HTMLElement, field: string): HTMLElement {
   return r;
 }
 
-/** A color swatch + hex readout. Live on `input`, closes the undo step on `change`. */
 export function colorField(ctx: Ctx, label: string, field: string, get: (l: KitLook) => string, set: (l: KitLook, v: string) => void): HTMLElement {
   const wrap = el('label', 'kc-color');
   const input = el('input');
@@ -53,7 +43,6 @@ export function colorField(ctx: Ctx, label: string, field: string, get: (l: KitL
   return row(label, wrap, field);
 }
 
-/** Segmented buttons for an enum. */
 export function segmented<T extends string>(
   ctx: Ctx,
   label: string,
@@ -82,7 +71,6 @@ export function segmented<T extends string>(
     }
   });
   const r = row(label, group, field);
-  // Four or more options get the full width under the label, so they never wrap.
   if (options.length >= 4) r.classList.add('kc-row-stack');
   return r;
 }
@@ -91,11 +79,9 @@ export interface SliderSpec {
   min: number;
   max: number;
   step: number;
-  /** Readout text for a value. */
   format: (v: number) => string;
 }
 
-/** A range slider with a live readout. Live on `input`, closes the undo step on `change`. */
 export function slider(ctx: Ctx, label: string, field: string, spec: SliderSpec, get: (l: KitLook) => number, set: (l: KitLook, v: number) => void): HTMLElement {
   const wrap = el('div', 'kc-slider');
   const input = el('input');
@@ -119,7 +105,6 @@ export function slider(ctx: Ctx, label: string, field: string, spec: SliderSpec,
   return row(label, wrap, field);
 }
 
-/** A text input. Live on `input`; the undo step closes on `change` (blur or Enter). */
 export function textField(ctx: Ctx, label: string, field: string, maxLength: number, get: (l: KitLook) => string, set: (l: KitLook, v: string) => void): HTMLElement {
   const input = el('input', 'kc-text');
   input.type = 'text';
@@ -136,7 +121,6 @@ export function textField(ctx: Ctx, label: string, field: string, maxLength: num
   return row(label, input, field);
 }
 
-/** An on/off switch. */
 export function toggle(ctx: Ctx, label: string, field: string, get: (l: KitLook) => boolean, set: (l: KitLook, v: boolean) => void): HTMLElement {
   const b = el('button', 'kc-switch');
   b.type = 'button';

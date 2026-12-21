@@ -2,7 +2,6 @@ import { latencyRating, type LatencyEstimate } from '../audio/latency';
 
 const PLACEHOLDER_TITLE = 'Latency. Hit a pad to measure the delay from pad to sound.';
 
-/** Toolbar chip showing the live pad-to-sound latency estimate, with a breakdown on hover. */
 export class LatencyChip {
   private readonly root: HTMLElement;
   private readonly value: HTMLElement;

@@ -1,10 +1,3 @@
-/**
- * Live estimate of the pad-to-ear delay.
- *
- * Measured: the app's own time from MIDI arrival to starting the sound, and the audio output
- * latency the browser reports. Not measurable from here: the drum module's pad scanning and USB
- * transfer (covered by a fixed allowance), and Bluetooth headphones (invisible to the app).
- */
 export const MODULE_ALLOWANCE_MS = 3;
 const WINDOW = 16;
 
@@ -35,7 +28,6 @@ export class LatencyMeter {
   private output: number[] = [];
   private hits = 0;
 
-  /** Call once per hit: processing = ms from MIDI arrival to play(); output = audio output latency in ms. */
   record(processingMs: number, outputMs: number | null): void {
     this.hits++;
     if (Number.isFinite(processingMs) && processingMs >= 0) push(this.processing, processingMs);

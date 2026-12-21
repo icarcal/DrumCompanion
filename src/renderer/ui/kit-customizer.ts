@@ -8,7 +8,6 @@ import { layoutTab } from './customizer/layout-tab';
 import { PresetsTab } from './customizer/presets-tab';
 import { LookHistory } from './customizer/look-history';
 
-/** What the drawer needs from the 3D stage (StageScene, or a fake in tests). */
 export interface CustomizerScene {
   applyLook(look: KitLook): void;
   pickPiece(clientX: number, clientY: number): LayoutPiece | null;
@@ -16,11 +15,8 @@ export interface CustomizerScene {
 }
 
 export interface KitCustomizerOptions {
-  /** Where the drawer is mounted. */
   root: HTMLElement;
-  /** Where the toggle button goes (the header toolbar in the app); defaults to `root`. */
   toggleHost?: HTMLElement;
-  /** The 3D view: clicks on it select pieces while the drawer is open, and never close it. */
   canvasHost: HTMLElement;
   scene: CustomizerScene;
   look: KitLook;
@@ -40,7 +36,6 @@ const TABS: { id: CustomizerTab; label: string }[] = [
   { id: 'presets', label: 'Presets' },
 ];
 
-/** A click that moved more than this (px) was an orbit drag, not a pick. */
 const CLICK_SLOP = 5;
 
 const BRUSH_ICON =
@@ -50,9 +45,7 @@ const UNDO_ICON =
 const RESET_ICON =
   '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg>';
 
-/** The "Customize kit" drawer: edits the KitLook live on the 3D stage. */
 export class KitCustomizer {
-  /** Never mutated: every edit replaces it, so it can be handed out without copying. */
   private look: KitLook;
   private readonly scene: CustomizerScene;
   private readonly canvasHost: HTMLElement;
@@ -66,9 +59,7 @@ export class KitCustomizer {
   private syncers: ((look: KitLook) => void)[] = [];
   private tab: CustomizerTab = 'drums';
   private selected: LayoutPiece = 'kick';
-  /** A piece the user picked (canvas or list); highlighted while the drawer is open. */
   private focused: LayoutPiece | null = null;
-  /** What was last passed to scene.highlight. */
   private highlighted: LayoutPiece | null = null;
   private open = false;
   private down: { x: number; y: number } | null = null;
@@ -120,15 +111,12 @@ export class KitCustomizer {
     this.canvasHost.addEventListener('pointerup', this.onCanvasUp, true);
   }
 
-  /** Called after every change with the new look (persist it). */
   onLookChange(cb: (look: KitLook) => void): void {
     this.lookCb = cb;
   }
-  /** Called with the saved looks list after every save, update, rename, delete or import. */
   onPresetsChange(cb: (presets: UserLookPreset[]) => void): void {
     this.presetsTab.onChange(cb);
   }
-  /** Called when the drawer opens (close Settings). */
   onOpen(cb: () => void): void {
     this.openCbs.push(cb);
   }
@@ -178,7 +166,6 @@ export class KitCustomizer {
     this.renderTab();
   }
 
-  /** Selects a piece for the Layout tab (and the matching drum card) and highlights it. */
   selectPiece(piece: LayoutPiece, switchTab = true): void {
     this.selected = piece;
     this.focused = piece;
@@ -207,10 +194,7 @@ export class KitCustomizer {
     this.drawer.remove();
   }
 
-  // ---------------------------------------------------------------- editing
-
   private edit = (mutate: (look: KitLook) => void, final: boolean): void => {
-    // A final or discrete edit never joins an open gesture (e.g. a color drag whose `change` never fired).
     if (final) this.history.end();
     const draft = parseKitLook(this.look);
     mutate(draft);
@@ -224,7 +208,6 @@ export class KitCustomizer {
     if (changed) this.changed();
   };
 
-  /** Replaces the whole look as one undo step (presets, reset). */
   private replaceLook(look: KitLook): void {
     this.edit((l) => Object.assign(l, look), true);
   }
@@ -275,7 +258,6 @@ export class KitCustomizer {
 
   private updateHighlight(): void {
     const p = this.open ? this.focused : null;
-    // A hidden piece is not highlighted (there is nothing to see), and the rest are not dimmed for it.
     const target = p && this.look.layout[p].visible ? p : null;
     if (target === this.highlighted) return;
     this.highlighted = target;
@@ -287,8 +269,6 @@ export class KitCustomizer {
     b.innerHTML = `${icon}<span>${label}</span>`;
     return b;
   }
-
-  // ---------------------------------------------------------------- events
 
   private onOutside = (event: Event): void => {
     if (!this.open) return;

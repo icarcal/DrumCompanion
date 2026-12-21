@@ -50,14 +50,10 @@ const HARDWARE_NAMES: Record<HardwareFinish, string> = { chrome: 'Chrome', black
 const RUG_NAMES: Record<RugPattern, string> = { rings: 'Rings', plain: 'Plain', none: 'None' };
 const FLOOR_NAMES: Record<FloorType, string> = { wood: 'Wood', dark: 'Dark', concrete: 'Concrete' };
 
-// ------------------------------------------------------------------ per-drum overrides
-
-/** True when the drum's override differs from the default one (the default kick already has painted hoops). */
 export function hasCustomShell(look: KitLook, drum: ShellDrum): boolean {
   return !sameJson(look.shellOverrides[drum] ?? {}, DEFAULT_LOOK.shellOverrides[drum] ?? {});
 }
 
-/** On: the drum gets its own full shell, starting from what it shows now. Off: back to the default override. */
 export function setCustomShell(look: KitLook, drum: ShellDrum, on: boolean): void {
   if (on) {
     look.shellOverrides[drum] = resolveShell(look, drum);
@@ -113,8 +109,6 @@ function drumCard(ctx: Ctx, drum: ShellDrum, selected: boolean): HTMLElement {
   });
   return card;
 }
-
-// ------------------------------------------------------------------ tabs
 
 export function drumsTab(ctx: Ctx, selected: LayoutPiece | null): HTMLElement {
   const root = el('div', 'kc-tab-body');

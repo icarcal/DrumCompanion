@@ -37,7 +37,6 @@ export const GM_DRUM_MAP: DrumMap = {
 export const YAMAHA_DTX_MAP: DrumMap = {
   name: 'Yamaha DTX',
   noteToPiece: new Map<number, DrumPieceId>([
-    // Standard GM mappings
     [36, 'kick'],
     [38, 'snare'],
     [42, 'hihat-closed'],
@@ -48,11 +47,10 @@ export const YAMAHA_DTX_MAP: DrumMap = {
     [43, 'tom-low'],
     [49, 'crash'],
     [51, 'ride'],
-    // Multi-zone pad mappings
-    [40, 'snare'],   // snare rim
-    [55, 'crash'],   // crash edge
-    [53, 'ride'],    // ride bell
-    [59, 'ride'],    // ride edge
+    [40, 'snare'],
+    [55, 'crash'],
+    [53, 'ride'],
+    [59, 'ride'],
   ]),
 };
 

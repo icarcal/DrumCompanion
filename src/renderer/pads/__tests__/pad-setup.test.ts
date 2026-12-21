@@ -111,13 +111,13 @@ describe('pad-setup', () => {
     it('redo clears closedValue/openValue and resets the controller', () => {
       let s = run(atClosed(), cc(120), note(42), cc(10));
       expect(s.openValue).toBe(10);
-      s = reduceSetup(s, { type: 'back' }); // step 3
-      s = run(s, note(42), redo); // at step 4 then redo -> step 3
+      s = reduceSetup(s, { type: 'back' });
+      s = run(s, note(42), redo);
       expect(s.index).toBe(3);
       expect(s.closedValue).toBeNull();
       expect(s.openValue).toBe(10);
-      expect(s.hihatController).toBe(4); // open value still known
-      const t = run(atClosed(), cc(120), note(42), redo); // open never seen
+      expect(s.hihatController).toBe(4);
+      const t = run(atClosed(), cc(120), note(42), redo);
       expect(t.index).toBe(3);
       expect(t.closedValue).toBeNull();
       expect(t.hihatController).toBeNull();

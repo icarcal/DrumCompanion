@@ -1,22 +1,12 @@
 import * as THREE from 'three';
 import { cymbalBumpTexture, headBumpTexture } from './look-textures';
 
-/**
- * The shared materials of the stage, ported from the approved mockup
- * (docs/superpowers/specs/assets/kit-3d-stage-mockup.html).
- * Materials whose look can change carry `userData.role`; clones keep it (Material.copy copies userData),
- * so the look applier finds every per-piece copy. Their maps and colors are set by applyLook
- * (look-apply.ts) before the first frame; only the constant bump maps are made here.
- */
-
-/** Roles the look applier updates. Everything else keeps its approved fixed look. */
 export type LookRole = 'shell' | 'hoop' | 'hardware' | 'head' | 'kickFront' | 'bronze' | 'floor' | 'rug';
 
 export interface KitMaterials {
   floor: THREE.MeshStandardMaterial;
   rug: THREE.MeshStandardMaterial;
   shell: THREE.MeshPhysicalMaterial;
-  /** Drum hoops: chrome-like or painted like the shell, per the look. */
   hoop: THREE.MeshPhysicalMaterial;
   chrome: THREE.MeshStandardMaterial;
   darkMetal: THREE.MeshStandardMaterial;
@@ -57,12 +47,10 @@ export function createMaterials(): KitMaterials {
   };
 }
 
-/** Reflection strength for a material, so the studio light does not wash things out (mockup's `tuneEnv`). */
 export function envIntensityFor(m: THREE.MeshStandardMaterial): number {
   return m.metalness >= 0.99 ? (m.map ? 0.75 : 0.9) : m.metalness > 0.3 ? 0.45 : 0.12;
 }
 
-/** Applies envIntensityFor to every standard material under root. */
 export function tuneEnv(root: THREE.Object3D): void {
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;

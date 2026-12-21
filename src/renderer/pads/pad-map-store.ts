@@ -35,18 +35,12 @@ export function padMapFromDrumMap(map: DrumMap): PadMap {
   return { notes, hihatController: null, hihatInverted: false };
 }
 
-/** PadMap → DrumMap (piece only) for the Advanced mapping editor. */
 export function drumMapFromPadMap(map: PadMap): DrumMap {
   const noteToPiece = new Map<number, DrumPieceId>();
   map.notes.forEach((hit, note) => noteToPiece.set(note, hit.piece));
   return { name: 'Custom', noteToPiece };
 }
 
-/**
- * Applies a mapping-editor DrumMap back onto a PadMap. Notes whose piece is unchanged keep
- * their zone; edited or new notes become `{ piece, zone: 'head' }`; notes the editor no
- * longer has (e.g. after a preset switch) are dropped. Returns a new PadMap.
- */
 export function applyDrumMapEdit(map: PadMap, edited: DrumMap): PadMap {
   const notes = new Map<number, PadHit>();
   edited.noteToPiece.forEach((piece, note) => {

@@ -13,21 +13,14 @@ import { hitMotion, isResting, stepMotion } from './hit-motion';
 import { mergeStaticMeshes } from './merge-meshes';
 import { visualFor, type VisualPiece } from './visual-piece';
 
-/** Hi-hat cymbal gap, closed to open, in metres. */
 const HIHAT_GAP_CLOSED = 0.004;
 const HIHAT_GAP_OPEN = 0.04;
-/** The approved mockup's resting gap (top at 0.02, bottom at -0.006); used until setHihatOpenness is called. */
 const HIHAT_GAP_DEFAULT = 0.026;
 const DIM = 0.7;
-/** Texture repaints while a look is changing (e.g. a color picker drag) are coalesced to at most one per this many ms. */
 const PAINT_INTERVAL_MS = 50;
 
 type DimmableMaterial = THREE.MeshStandardMaterial & { userData: { baseColor?: THREE.Color } };
 
-/**
- * The 3D stage: a realistic, low-glow drum kit seen from the drummer's side.
- * Ported from docs/superpowers/specs/assets/kit-3d-stage-mockup.html.
- */
 export class StageScene {
   private renderer: THREE.WebGLRenderer | null = null;
   private composer: EffectComposer | null = null;
@@ -35,7 +28,6 @@ export class StageScene {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
   private pieces: PieceRigs = {};
-  /** Materials per owner ('stage' for stands and hardware), for dimming. */
   private readonly owners = new Map<string, DimmableMaterial[]>();
   private spot: THREE.SpotLight | null = null;
   private hihatGap = HIHAT_GAP_DEFAULT;
@@ -47,17 +39,14 @@ export class StageScene {
   private applier: LookApplier | null = null;
   private look: KitLook = parseKitLook(DEFAULT_LOOK);
   private lookDirty = false;
-  /** Something visible changed since the last drawn frame. */
   private needsDraw = true;
   private lastPaint = -Infinity;
   private readonly raycaster = new THREE.Raycaster();
 
   constructor(private readonly container: HTMLElement) {}
 
-  /** Creates the canvas and starts the loop. Calling it again does nothing. */
   render(): void {
     if (this.renderer) return;
-    // No antialias: the composer draws the kit into its own target, so it would only cost memory.
     const renderer = new THREE.WebGLRenderer({ antialias: false });
     this.renderer = renderer;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -78,7 +67,6 @@ export class StageScene {
     const room = new RoomEnvironment();
     scene.environment = new THREE.PMREMGenerator(renderer).fromScene(room, 0.04).texture;
     room.dispose();
-    // Retuned for three 0.187 + RoomEnvironment only (mockup: 0.6 with an HDRI on r160).
     scene.environmentIntensity = 0.35;
 
     camera.position.set(0, 2.0, 6.6);
@@ -110,7 +98,6 @@ export class StageScene {
     const composer = new EffectComposer(renderer);
     this.composer = composer;
     composer.addPass(new RenderPass(scene, camera));
-    // No bloom: on three 0.187 even strength 0.03 haloed the heads and chrome and put a red blob on the ride.
     composer.addPass(new OutputPass());
 
     new ResizeObserver(() => this.resize()).observe(this.container);
@@ -124,24 +111,16 @@ export class StageScene {
     if (rig) rig.motion = hitMotion(rig.kind, rig.motion, velocity);
   }
 
-  /** 0 = closed, 1 = fully open. Smoothed toward the target each frame. */
   setHihatOpenness(openness: number): void {
     const o = Math.max(0, Math.min(1, openness));
     this.hihatTarget = HIHAT_GAP_CLOSED + (HIHAT_GAP_OPEN - HIHAT_GAP_CLOSED) * o;
   }
 
-  /**
-   * Shows a look. Cheap to call often (e.g. ~30 times a second while dragging a color picker):
-   * the look is applied once on the next frame, in place (no rebuild), and canvas textures are
-   * repainted only when their inputs change, at most once per PAINT_INTERVAL_MS.
-   * The input is validated with parseKitLook. Before render() it is kept and applied on render().
-   */
   applyLook(look: KitLook): void {
     this.look = parseKitLook(look);
     this.lookDirty = true;
   }
 
-  /** The layout piece (kick, crash, ride, ...) under a viewport point, or null. Hidden pieces are skipped. */
   pickPiece(clientX: number, clientY: number): LayoutPiece | null {
     const renderer = this.renderer;
     if (!renderer) return null;
@@ -162,7 +141,6 @@ export class StageScene {
     return null;
   }
 
-  /** Keeps one piece at full strength and dims the rest to 70%; null restores everything. */
   highlight(piece: VisualPiece | null): void {
     this.highlighted = piece;
     this.needsDraw = true;
@@ -184,7 +162,6 @@ export class StageScene {
     const { scene } = this;
     const hemi = new THREE.HemisphereLight(0x8a90b0, 0x120a06, LIGHT_BASE.hemi);
     scene.add(hemi);
-    // Intensities retuned for three 0.187 (mockup: key 200, fill 60, rims 110/80) so heads don't clip.
     const key = new THREE.SpotLight(0xffe6c8, LIGHT_BASE.key, 22, 0.42, 0.55, 1.5);
     key.position.set(1.8, 7.5, 4.2);
     key.target.position.set(0, 0.9, 0);
@@ -199,13 +176,11 @@ export class StageScene {
     const rimR = new THREE.SpotLight(0xff2f5e, LIGHT_BASE.rimR, 20, 0.5, 0.5, 1.4);
     rimR.position.set(4.5, 5, -3.5);
     for (const l of [fill, rimL, rimR]) l.target.position.set(0, 1, 0);
-    // Optional highlight light: subtle and warm, off until highlight() picks a piece.
     const spot = new THREE.SpotLight(0xffd9a0, 12, 12, 0.18, 0.7, 1.5);
     spot.position.set(0, 5, 4.5);
     spot.visible = false;
     this.spot = spot;
     for (const l of [key, fill, rimL, rimR, spot]) scene.add(l, l.target);
-    // visible light beams (stage haze)
     const beamL = this.beam(new THREE.Vector3(-4.5, 6.5, -3.5), new THREE.Vector3(-0.4, 0, 0.2), 0x4f5dff, 1.6, LIGHT_BASE.beamL);
     const beamR = this.beam(new THREE.Vector3(4.5, 6.5, -3.5), new THREE.Vector3(0.4, 0, 0.2), 0xff2f5e, 1.6, LIGHT_BASE.beamR);
     this.beam(new THREE.Vector3(1.8, 8, 4.2), new THREE.Vector3(0, 0, 0.3), 0xffe6c8, 2.0, 0.02);
@@ -235,10 +210,6 @@ export class StageScene {
     return mat;
   }
 
-  /**
-   * Gives each owner (a piece, or 'stage' for stands) its own copy of any material shared across meshes,
-   * so highlight() can dim one owner without touching the others. Floor, rug and beams are left alone.
-   */
   private splitMaterialsByOwner(): void {
     const meshes: THREE.Mesh[] = [];
     const uses = new Map<THREE.Material, number>();
@@ -280,7 +251,6 @@ export class StageScene {
     this.needsDraw = true;
   }
 
-  /** Runs every animation frame, but draws only when something changed: the kit is still most of the time. */
   private frame(): void {
     const now = performance.now();
     const dt = Math.min((now - this.lastTime) / 1000, 0.05);
@@ -293,7 +263,6 @@ export class StageScene {
       const r = this.applier.apply(this.look, now - this.lastPaint >= PAINT_INTERVAL_MS);
       if (r.painted) this.lastPaint = now;
       this.lookDirty = !r.complete;
-      // colors were written to userData.baseColor; re-derive dimmed colors and the spot target
       this.highlight(this.highlighted);
     }
     if (moving) this.animatePieces(dt);

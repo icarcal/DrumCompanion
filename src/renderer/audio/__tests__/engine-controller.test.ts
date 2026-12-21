@@ -113,7 +113,6 @@ describe('EngineController', () => {
     expect(t.ui.setLoading).toHaveBeenLastCalledWith(null);
     expect(t.ui.setCredits).toHaveBeenLastCalledWith('credits kit-a');
     expect(t.ui.setActiveEngine).toHaveBeenLastCalledWith('standard', null, null);
-    // Standard at startup never locks the kit or output pickers (same as before native audio).
     expect(t.ui.setEngineBusy.mock.calls).toEqual([
       [true, false],
       [false, false],
@@ -315,7 +314,7 @@ describe('EngineController', () => {
     expect(t.native.loadKit).toHaveBeenCalled();
     expect(t.ui.setEngineBusy).toHaveBeenLastCalledWith(false, false);
     expect(t.controller.isBusy()).toBe(false);
-    expect(t.ui.setEngineBusy.mock.calls[0]).toEqual([true, true]); // a native switch locks the pickers
+    expect(t.ui.setEngineBusy.mock.calls[0]).toEqual([true, true]);
     load.resolve();
     await switching;
   });
@@ -336,7 +335,7 @@ describe('EngineController', () => {
 
   it('switching away during a long native kit load is possible and quiet', async () => {
     const t = setup();
-    t.native.loadKit.mockImplementationOnce(() => new Promise(() => {})); // never finishes
+    t.native.loadKit.mockImplementationOnce(() => new Promise(() => {}));
     void t.controller.switchEngine('low');
     for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
     await t.controller.switchEngine('standard');

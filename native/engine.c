@@ -1,20 +1,3 @@
-/*
- * drum-engine: DrumCompanion's native low-latency audio sidecar.
- *
- * Line-based protocol on stdin/stdout (one command per line, single-line JSON
- * replies). See docs/superpowers/specs/2026-12-18-native-low-latency-audio-design.md.
- *
- * Threads:
- *   - main thread ("stdin thread"): parses commands, decodes samples, opens and
- *     closes the device, and pushes play/choke/master/flush commands into a
- *     lock-free single-producer single-consumer ring.
- *   - audio thread (miniaudio data callback): drains the ring and mixes. It
- *     never allocates, locks or does I/O.
- *
- * The engine always runs at ENGINE_RATE (48 kHz). Samples are decoded once to
- * float32 stereo at that rate, so voices play back with an integer position
- * and no per-voice resampling.
- */
 #define MA_NO_ENCODING
 #define MA_NO_GENERATION
 #define MA_NO_ENGINE
@@ -41,39 +24,27 @@
 #define HAVE_SSE_CSR 1
 #endif
 
-/* ------------------------------------------------------------------------ */
-/* Constants                                                                 */
-/* ------------------------------------------------------------------------ */
-
 #define ENGINE_RATE 48000u
 #define CHANNELS 2
 #define MAX_VOICES 64
-#define MAX_VOICES_PER_KEY 8      /* MAX_VOICES_PER_SOUND in sampler.ts */
-#define STEAL_FADE_MS 30.0f       /* VOICE_FADE_S in sampler.ts        */
+#define MAX_VOICES_PER_KEY 8
+#define STEAL_FADE_MS 30.0f
 #define MASTER_RAMP_MS 10.0f
 #define MAX_SAMPLES 16384
-#define MAX_SAMPLE_FRAMES (ENGINE_RATE * 300u) /* 5 minutes */
-#define RING_SIZE 4096            /* power of two */
+#define MAX_SAMPLE_FRAMES (ENGINE_RATE * 300u)
+#define RING_SIZE 4096
 #define MAX_GAIN 16.0f
-#define CLIP_KNEE 0.8f            /* soft clip is the identity below this */
+#define CLIP_KNEE 0.8f
 #define LINE_MAX_BYTES 8192
-#define HEADROOM_LIVE 56          /* above this many live voices, fade the oldest */
-#define MAX_TOTAL_BYTES ((uint64_t)2 << 30) /* 2 GB of decoded audio */
-
-/* ------------------------------------------------------------------------ */
-/* Samples                                                                   */
-/* ------------------------------------------------------------------------ */
+#define HEADROOM_LIVE 56
+#define MAX_TOTAL_BYTES ((uint64_t)2 << 30)
 
 typedef struct {
-  float *data;       /* interleaved, 1 or 2 channels; owned by the stdin thread */
+  float *data;
   uint32_t frames;
   uint32_t channels;
 } Sample;
 
-/* Published sample table. The stdin thread writes `frames` and `channels`
- * first and then stores `data` with release order; the audio thread loads
- * `data` with acquire order, so a non-NULL pointer always comes with valid
- * frames and channels. */
 typedef struct {
   _Atomic(float *) data;
   _Atomic uint32_t frames;
@@ -82,26 +53,22 @@ typedef struct {
 
 static SampleSlot g_slots[MAX_SAMPLES];
 
-/* ------------------------------------------------------------------------ */
-/* Command ring (stdin thread -> audio thread)                               */
-/* ------------------------------------------------------------------------ */
-
 enum { CMD_PLAY = 1, CMD_CHOKE, CMD_MASTER };
 
 typedef struct {
   int type;
-  int32_t sample;   /* play */
-  int32_t group;    /* play: choke group this voice belongs to; choke: group */
-  int32_t key;      /* play: voice key */
-  float gain;       /* play, master */
-  float fadeMs;     /* choke */
-  uint32_t gen;     /* g_killGen when queued: a play from before an unload is dropped */
+  int32_t sample;
+  int32_t group;
+  int32_t key;
+  float gain;
+  float fadeMs;
+  uint32_t gen;
 } Cmd;
 
 typedef struct {
   Cmd buf[RING_SIZE];
-  _Atomic uint32_t head; /* written by producer */
-  _Atomic uint32_t tail; /* written by consumer */
+  _Atomic uint32_t head;
+  _Atomic uint32_t tail;
 } Ring;
 
 static int ring_push(Ring *r, const Cmd *c) {
@@ -122,30 +89,25 @@ static int ring_pop(Ring *r, Cmd *out) {
   return 1;
 }
 
-/* Only call when no consumer is running. */
 static void ring_reset(Ring *r) {
   atomic_store(&r->head, 0);
   atomic_store(&r->tail, 0);
 }
 
-/* ------------------------------------------------------------------------ */
-/* Mixer (audio thread only, except while no device is running)              */
-/* ------------------------------------------------------------------------ */
-
 typedef struct {
   int active;
   const float *data;
   uint32_t frames;
-  uint32_t channels; /* 1 = mono (both sides), 2 = stereo */
+  uint32_t channels;
   uint32_t pos;
   float gain;
   int32_t group;
   int32_t key;
   int fading;
-  float fade;      /* 1 -> 0 while fading */
-  float fadeStep;  /* subtracted per frame */
-  uint32_t fadeLeft; /* frames until silent */
-  uint64_t serial; /* higher = newer */
+  float fade;
+  float fadeStep;
+  uint32_t fadeLeft;
+  uint64_t serial;
 } Voice;
 
 typedef struct {
@@ -155,7 +117,7 @@ typedef struct {
   float masterTarget;
   float masterStep;
   uint32_t masterRampLeft;
-  uint32_t seenKillGen; /* audio thread's copy of g_killGen */
+  uint32_t seenKillGen;
 } Mixer;
 
 static void mixer_init(Mixer *m) {
@@ -174,14 +136,12 @@ static void mixer_kill_all(Mixer *m) {
 static void voice_fade(Voice *v, float ms) {
   float f = ms * (float)ENGINE_RATE / 1000.0f;
   uint32_t n = f < 1.0f ? 1u : (uint32_t)(f + 0.5f);
-  if (v->fading && n >= v->fadeLeft) return; /* never slow a fade down */
+  if (v->fading && n >= v->fadeLeft) return;
   v->fadeLeft = n;
   v->fadeStep = v->fade / (float)n;
   v->fading = 1;
 }
 
-/* Makes room for one more voice under `max` live ones by fading out the
- * oldest. Counts only voices with this key, or all of them if key is NULL. */
 static void fade_oldest_over(Mixer *m, const int32_t *key, int max) {
   for (;;) {
     int live = 0;
@@ -200,18 +160,13 @@ static void fade_oldest_over(Mixer *m, const int32_t *key, int max) {
 static void mixer_play(Mixer *m, int32_t sampleId, float gain, int32_t group, int32_t key) {
   if (sampleId < 0 || sampleId >= MAX_SAMPLES) return;
   float *data = atomic_load_explicit(&g_slots[sampleId].data, memory_order_acquire);
-  if (!data) return; /* unloaded since the command was queued */
+  if (!data) return;
   uint32_t frames = atomic_load_explicit(&g_slots[sampleId].frames, memory_order_relaxed);
   uint32_t channels = atomic_load_explicit(&g_slots[sampleId].channels, memory_order_relaxed);
 
-  /* Per-key cap, like the Web Audio engine. */
   fade_oldest_over(m, &key, MAX_VOICES_PER_KEY);
-  /* Pool headroom: the pool always holds fading voices, so a full pool only
-   * ever cuts a fading voice. */
   fade_oldest_over(m, NULL, HEADROOM_LIVE);
 
-  /* Slot: a free one; else the fading voice that is quietest now (gain *
-   * fade); else the oldest voice (unreachable with the headroom above). */
   Voice *slot = NULL;
   for (int i = 0; i < MAX_VOICES && !slot; i++)
     if (!m->voices[i].active) slot = &m->voices[i];
@@ -243,7 +198,7 @@ static void mixer_play(Mixer *m, int32_t sampleId, float gain, int32_t group, in
 }
 
 static void mixer_choke(Mixer *m, int32_t group, float fadeMs) {
-  if (group < 0) return; /* negative = no group */
+  if (group < 0) return;
   for (int i = 0; i < MAX_VOICES; i++) {
     Voice *v = &m->voices[i];
     if (v->active && v->group == group) voice_fade(v, fadeMs);
@@ -267,10 +222,8 @@ static void mixer_apply(Mixer *m, const Cmd *c) {
   }
 }
 
-/* Identity below CLIP_KNEE, then a tanh shoulder that approaches 1.0. The
- * slope is continuous at the knee, so there is no audible corner. */
 static inline float soft_clip(float x) {
-  if (x != x) return 0.0f; /* NaN guard */
+  if (x != x) return 0.0f;
   float a = fabsf(x);
   if (a <= CLIP_KNEE) return x;
   const float room = 1.0f - CLIP_KNEE;
@@ -279,7 +232,6 @@ static inline float soft_clip(float x) {
   return x < 0.0f ? -y : y;
 }
 
-/* Renders `frames` stereo frames into `out` (overwrites it). */
 static void mixer_render(Mixer *m, float *out, uint32_t frames) {
   memset(out, 0, (size_t)frames * CHANNELS * sizeof(float));
 
@@ -290,7 +242,7 @@ static void mixer_render(Mixer *m, float *out, uint32_t frames) {
     uint32_t n = frames < left ? frames : left;
     const uint32_t ch = v->channels;
     const float *src = v->data + (size_t)v->pos * ch;
-    const uint32_t r = ch - 1; /* right-channel offset: 0 for mono */
+    const uint32_t r = ch - 1;
     float g = v->gain;
     if (!v->fading) {
       for (uint32_t f = 0; f < n; f++) {
@@ -301,7 +253,7 @@ static void mixer_render(Mixer *m, float *out, uint32_t frames) {
       float fade = v->fade;
       uint32_t left = v->fadeLeft;
       for (uint32_t f = 0; f < n && left; f++) {
-        fade = --left ? fade - v->fadeStep : 0.0f; /* lands on exactly 0 */
+        fade = --left ? fade - v->fadeStep : 0.0f;
         float k = g * fade;
         out[2 * f] += src[ch * f] * k;
         out[2 * f + 1] += src[ch * f + r] * k;
@@ -325,23 +277,15 @@ static void mixer_render(Mixer *m, float *out, uint32_t frames) {
   }
 }
 
-/* Drains the ring, then renders. This is the whole audio callback body. */
 static void mixer_process(Mixer *m, Ring *r, float *out, uint32_t frames) {
   Cmd c;
   while (ring_pop(r, &c)) {
-    /* A play queued before the last kill (unload-all, foreign restart) may name a
-     * sample id the next kit reuses: drop it. m->seenKillGen is current here. */
     if (c.type == CMD_PLAY && c.gen != m->seenKillGen) continue;
     mixer_apply(m, &c);
   }
   mixer_render(m, out, frames);
 }
 
-/* ------------------------------------------------------------------------ */
-/* Engine state (stdin thread)                                               */
-/* ------------------------------------------------------------------------ */
-
-/* Health counters written by the audio thread (relaxed atomics, no locks). */
 static _Atomic uint64_t g_callbacks = 0;
 static _Atomic uint64_t g_framesOut = 0;
 static _Atomic uint32_t g_liveVoices = 0;
@@ -353,25 +297,17 @@ static int g_ctxOk = 0;
 static ma_device g_dev;
 static int g_devOpen = 0;
 static _Atomic int g_closing = 0;
-static _Atomic int g_lostReported = 0; /* {"event":"stopped"} sent, "started" not yet */
-/* Buffer-lifetime handshake with the audio thread. The callback sets
- * g_inCallback, then reads g_killGen; when it changed it kills every voice
- * before touching any. unload_all unpublishes, bumps g_killGen, then waits
- * until g_inCallback is clear before freeing. Both sides use seq_cst, so
- * either the callback sees the new generation or the unloader sees it busy. */
+static _Atomic int g_lostReported = 0;
 static _Atomic int g_inCallback = 0;
 static _Atomic uint32_t g_killGen = 0;
-/* Last requested master gain (float bits), re-applied by the callback after
- * the device restarts on its own (g_masterResync). */
-static _Atomic uint32_t g_lastMasterBits = 0x3f800000u; /* 1.0f */
+static _Atomic uint32_t g_lastMasterBits = 0x3f800000u;
 static _Atomic int g_masterResync = 0;
-/* Self-test hooks (NULL / default in production). */
 static void (*g_testAfterGenCheck)(void) = NULL;
 static void sample_free_default(float *p, size_t n) { (void)n; free(p); }
 static void (*g_sampleFree)(float *, size_t) = sample_free_default;
-static Sample g_owned[MAX_SAMPLES]; /* stdin thread's view; frees from here */
-static uint64_t g_totalBytes = 0;   /* decoded audio currently held */
-static uint64_t g_hotErrors = 0;    /* play/choke/master/line errors sent as events */
+static Sample g_owned[MAX_SAMPLES];
+static uint64_t g_totalBytes = 0;
+static uint64_t g_hotErrors = 0;
 
 static CRITICAL_SECTION g_outLock;
 
@@ -383,7 +319,6 @@ static void out_line(const char *s) {
   LeaveCriticalSection(&g_outLock);
 }
 
-/* Appends `s` JSON-escaped (without quotes) to buf. */
 static void json_escape(char *buf, size_t cap, const char *s) {
   size_t n = strlen(buf);
   for (; *s && n + 7 < cap; s++) {
@@ -402,7 +337,6 @@ static void reply_error(const char *msg) {
   out_line(buf);
 }
 
-/* Hot-path commands never get a normal reply; their failures are events. */
 static void event_error(const char *cmd, const char *msg) {
   char buf[1024];
   snprintf(buf, sizeof buf, "{\"event\":\"error\",\"cmd\":\"%s\",\"error\":\"", cmd);
@@ -415,13 +349,11 @@ static void event_error(const char *cmd, const char *msg) {
 static float bits_to_float(uint32_t b) { float f; memcpy(&f, &b, sizeof f); return f; }
 static uint32_t float_to_bits(float f) { uint32_t b; memcpy(&b, &f, sizeof b); return b; }
 
-/* The callback body, shared by the real device callback and the self-test's
- * fake audio thread. */
 static void callback_body(float *out, uint32_t frames) {
-  atomic_store(&g_inCallback, 1);                /* seq_cst: before the gen load */
+  atomic_store(&g_inCallback, 1);
   uint32_t gen = atomic_load(&g_killGen);
   if (gen != g_mixer.seenKillGen) {
-    mixer_kill_all(&g_mixer);                    /* voices may point at freed buffers */
+    mixer_kill_all(&g_mixer);
     g_mixer.seenKillGen = gen;
   }
   if (g_testAfterGenCheck) g_testAfterGenCheck();
@@ -434,7 +366,7 @@ static void callback_body(float *out, uint32_t frames) {
 static void audio_cb(ma_device *d, void *out, const void *in, ma_uint32 frames) {
   (void)d; (void)in;
 #ifdef HAVE_SSE_CSR
-  _mm_setcsr(_mm_getcsr() | 0x8040); /* flush-to-zero + denormals-are-zero */
+  _mm_setcsr(_mm_getcsr() | 0x8040);
 #endif
   callback_body((float *)out, frames);
   uint32_t live = 0;
@@ -444,15 +376,11 @@ static void audio_cb(ma_device *d, void *out, const void *in, ma_uint32 frames) 
   atomic_fetch_add_explicit(&g_framesOut, frames, memory_order_relaxed);
 }
 
-/* "stopped" and "started" are each sent once per transition, whichever of
- * the notification callback or the next hot-path command sees it first. */
 static void report_stopped(void) {
   if (!atomic_exchange(&g_lostReported, 1)) out_line("{\"event\":\"stopped\"}");
 }
 static void report_started(void) {
   if (atomic_exchange(&g_lostReported, 0)) {
-    /* Restarted after a stop that was not ours: drop stale voices (their
-     * tails must not resume) and re-apply the last requested master. */
     atomic_fetch_add(&g_killGen, 1);
     atomic_store(&g_masterResync, 1);
     out_line("{\"event\":\"started\"}");
@@ -469,12 +397,10 @@ static void notify_cb(const ma_device_notification *n) {
 static void device_close(void) {
   if (!g_devOpen) return;
   atomic_store(&g_closing, 1);
-  ma_device_uninit(&g_dev); /* waits for the audio thread to finish */
+  ma_device_uninit(&g_dev);
   g_devOpen = 0;
   atomic_store(&g_closing, 0);
   atomic_store(&g_lostReported, 0);
-  /* No consumer now: drop queued commands, silence voices, and apply any
-   * pending master target immediately so it carries over to the next open. */
   ring_reset(&g_ring);
   mixer_kill_all(&g_mixer);
   g_mixer.master = g_mixer.masterTarget;
@@ -484,7 +410,6 @@ static void device_close(void) {
 
 typedef struct { ma_uint32 period, periods, rate; double ms; } BufferInfo;
 
-/* The open device's own buffer; all zero when no device is open. */
 static BufferInfo buffer_info(void) {
   BufferInfo b = {0};
   if (!g_devOpen) return b;
@@ -499,17 +424,11 @@ static int audio_running(void) {
   return g_devOpen && ma_device_is_started(&g_dev);
 }
 
-/* Hot-path gate: an open device that stopped without our close (unplugged
- * device chosen by index) drops the command and reports "stopped" once. */
 static int device_live(void) {
   if (ma_device_is_started(&g_dev)) { report_started(); return 1; }
   report_stopped();
   return 0;
 }
-
-/* ------------------------------------------------------------------------ */
-/* Commands                                                                  */
-/* ------------------------------------------------------------------------ */
 
 static char *next_tok(char **p) {
   char *s = *p;
@@ -564,7 +483,7 @@ static void cmd_choke(char *args) {
     event_error("choke", "usage: choke <group> <fadeMs 0..60000>");
     return;
   }
-  if (!g_devOpen) return; /* no voices can be sounding */
+  if (!g_devOpen) return;
   if (!device_live()) return;
   Cmd c = { .type = CMD_CHOKE, .group = group, .fadeMs = ms };
   if (!ring_push(&g_ring, &c)) event_error("choke", "command queue full");
@@ -576,7 +495,7 @@ static void cmd_master(char *args) {
     event_error("master", "usage: master <gain 0..16>");
     return;
   }
-  atomic_store(&g_lastMasterBits, float_to_bits(gain)); /* re-applied after a device restart */
+  atomic_store(&g_lastMasterBits, float_to_bits(gain));
   if (!g_devOpen) { g_mixer.master = g_mixer.masterTarget = gain; g_mixer.masterRampLeft = 0; return; }
   if (!device_live()) return;
   Cmd c = { .type = CMD_MASTER, .gain = gain };
@@ -618,7 +537,6 @@ static void cmd_open(char *args) {
   if (!g_ctxOk) { reply_error("audio backend unavailable"); return; }
   int exclusive = strcmp(modeS, "exclusive") == 0;
 
-  /* Validate before touching the open device, so a bad index keeps it. */
   ma_device_info *infos; ma_uint32 count;
   if (ma_context_get_devices(&g_ctx, &infos, &count, NULL, NULL) != MA_SUCCESS) {
     reply_error("could not list devices");
@@ -627,8 +545,6 @@ static void cmd_open(char *args) {
   if (idx < -1 || (idx >= 0 && (ma_uint32)idx >= count)) { reply_error("open: no such device index"); return; }
   ma_device_id id = idx >= 0 ? infos[idx].id : (ma_device_id){0};
 
-  /* Exclusive mode needs the device released first, so always close. A
-   * failed open below therefore leaves no device open. */
   device_close();
 
   ma_device_config c = ma_device_config_init(ma_device_type_playback);
@@ -641,7 +557,7 @@ static void cmd_open(char *args) {
   c.periods = 2;
   c.performanceProfile = ma_performance_profile_low_latency;
   c.wasapi.noAutoConvertSRC = MA_TRUE;
-  c.noFixedSizedCallback = MA_TRUE; /* take the device's period as is */
+  c.noFixedSizedCallback = MA_TRUE;
   c.dataCallback = audio_cb;
   c.notificationCallback = notify_cb;
 
@@ -692,9 +608,6 @@ static ma_result decoder_open(const char *utf8Path, ma_uint32 channels, ma_decod
   return r;
 }
 
-/* Decodes a file to float32 at ENGINE_RATE, keeping mono files mono and
- * mixing anything wider than stereo down to stereo. Fails rather than go
- * past `maxBytes`. Returns NULL on failure with `err` set. */
 static float *decode_file(const char *utf8Path, uint64_t maxBytes, uint32_t *outFrames, uint32_t *outChannels,
                           char *err, size_t errCap) {
   ma_decoder dec;
@@ -720,7 +633,6 @@ static float *decode_file(const char *utf8Path, uint64_t maxBytes, uint32_t *out
   while (buf) {
     if (have == cap) {
       if (cap >= maxFrames) {
-        /* Full: it is too big only if the file still has audio left. */
         float probe[2];
         ma_uint64 more = 0;
         ma_decoder_read_pcm_frames(&dec, probe, 1, &more);
@@ -743,7 +655,6 @@ static float *decode_file(const char *utf8Path, uint64_t maxBytes, uint32_t *out
   if (have == 0) { free(buf); snprintf(err, errCap, "load: file has no audio"); return NULL; }
   float *shrunk = realloc(buf, have * ch * sizeof(float));
   if (shrunk) buf = shrunk;
-  /* Sanitise: no NaN/Inf from a corrupt file, and no denormals. */
   for (size_t i = 0; i < have * ch; i++)
     if (!isfinite(buf[i]) || fabsf(buf[i]) < 1e-15f) buf[i] = 0.0f;
   *outFrames = (uint32_t)have;
@@ -751,7 +662,6 @@ static float *decode_file(const char *utf8Path, uint64_t maxBytes, uint32_t *out
   return buf;
 }
 
-/* Publishes a decoded buffer in slot `id` (stdin thread). */
 static void sample_publish(int id, float *data, uint32_t frames, uint32_t channels) {
   g_owned[id].data = data;
   g_owned[id].frames = frames;
@@ -780,10 +690,6 @@ static void cmd_load(char *args) {
   out_line(buf);
 }
 
-/* Frees every sample. Unpublishes the slots, bumps the kill generation, and
- * waits until no callback is running: any callback that starts afterwards
- * sees the new generation and kills every voice before it reads one. This
- * holds whatever the device is doing (running, stopped, mid-reroute). */
 static int unload_all(void) {
   int count = 0;
   for (int i = 0; i < MAX_SAMPLES; i++) {
@@ -792,9 +698,9 @@ static int unload_all(void) {
   }
   if (count == 0) return 0;
 
-  atomic_fetch_add(&g_killGen, 1);               /* seq_cst: before the busy load */
-  while (atomic_load(&g_inCallback)) Sleep(0); /* a callback lasts < 1 period */
-  if (!g_devOpen) mixer_kill_all(&g_mixer);      /* no device: no audio thread at all */
+  atomic_fetch_add(&g_killGen, 1);
+  while (atomic_load(&g_inCallback)) Sleep(0);
+  if (!g_devOpen) mixer_kill_all(&g_mixer);
 
   for (int i = 0; i < MAX_SAMPLES; i++) {
     if (g_owned[i].data) g_sampleFree(g_owned[i].data, (size_t)g_owned[i].frames * g_owned[i].channels);
@@ -829,12 +735,10 @@ static void cmd_stats(char *args) {
   out_line(buf);
 }
 
-/* Returns 0 to keep going, 1 to quit. */
 static int dispatch(char *line) {
   char *p = line;
   char *cmd = next_tok(&p);
-  if (!cmd) return 0; /* blank line */
-  /* play first: it is the hot path. */
+  if (!cmd) return 0;
   if (strcmp(cmd, "play") == 0) cmd_play(p);
   else if (strcmp(cmd, "choke") == 0) cmd_choke(p);
   else if (strcmp(cmd, "master") == 0) cmd_master(p);
@@ -853,10 +757,6 @@ static int dispatch(char *line) {
   }
   return 0;
 }
-
-/* ------------------------------------------------------------------------ */
-/* Self-test: runs the mixer offline, no device                             */
-/* ------------------------------------------------------------------------ */
 
 static int g_failures = 0;
 static int g_checks = 0;
@@ -882,7 +782,7 @@ static float gen_tiny(uint32_t f, int ch) { (void)f; (void)ch; return 0.001f; }
 static float gen_square(uint32_t f, int ch) { return ((f / 24 + (uint32_t)ch) & 1) ? 1.0f : -1.0f; }
 
 static void st_push(Cmd c) {
-  c.gen = atomic_load(&g_killGen); /* as cmd_play does */
+  c.gen = atomic_load(&g_killGen);
   ring_push(&g_ring, &c);
 }
 static void st_play(int id, float gain, int group, int key) {
@@ -911,10 +811,6 @@ static void st_reset(void) {
 }
 static int approx(float a, float b, float tol) { return fabsf(a - b) <= tol; }
 
-/* Fake audio thread for the offline unload-all race test. It runs the real
- * callback body back to back, with irregular gaps that mimic a device
- * stopping and restarting. Freed buffers are poisoned (and kept) instead of
- * freed, so any read after "free" shows up as a huge value. */
 #define POISON 1.0e30f
 static _Atomic int g_fakeStop = 0;
 static _Atomic int g_fakeCallbacks = 0;
@@ -925,7 +821,7 @@ static void quarantine_free(float *p, size_t n) {
   for (size_t i = 0; i < n; i++) p[i] = POISON;
   if (g_quarantined < 4096) g_quarantine[g_quarantined++] = p; else free(p);
 }
-static void after_gen_check(void) { /* no live voice may point at a freed buffer */
+static void after_gen_check(void) {
   for (int i = 0; i < MAX_VOICES; i++)
     if (g_mixer.voices[i].active && g_mixer.voices[i].data[0] == POISON) atomic_fetch_add(&g_violations, 1);
 }
@@ -939,8 +835,8 @@ static DWORD WINAPI fake_audio_thread(LPVOID arg) {
     atomic_fetch_add(&g_fakeCallbacks, 1);
     rng = rng * 1664525u + 1013904223u;
     uint32_t r = rng >> 24;
-    if (r < 1) Sleep(1);          /* "device stopped" for a while */
-    else if (r < 64) Sleep(0);    /* reschedule */
+    if (r < 1) Sleep(1);
+    else if (r < 64) Sleep(0);
   }
   return 0;
 }
@@ -948,7 +844,7 @@ static DWORD WINAPI fake_audio_thread(LPVOID arg) {
 static int selftest(void) {
   enum { BLOCK = 128, BIG = ENGINE_RATE * 2 };
   static float out[BIG * CHANNELS];
-  const uint32_t stealFrames = (uint32_t)(ENGINE_RATE * STEAL_FADE_MS / 1000.0f); /* 1440 */
+  const uint32_t stealFrames = (uint32_t)(ENGINE_RATE * STEAL_FADE_MS / 1000.0f);
   printf("drum-engine selftest\n");
 
   if (!st_publish(0, 1000, 2, gen_ramp) || !st_publish(1, ENGINE_RATE * 2, 2, gen_dc) ||
@@ -957,7 +853,6 @@ static int selftest(void) {
     return 1;
   }
 
-  /* 1. Single play with gain: exact values, then silence, voice freed. */
   st_reset();
   st_play(0, 0.5f, -1, 1);
   mixer_process(&g_mixer, &g_ring, out, 1200);
@@ -972,19 +867,16 @@ static int selftest(void) {
   check(silent, "output is exactly 0 after the sample ends");
   check(st_active(-1) == 0, "voice is freed after the sample ends");
 
-  /* 1b. A play queued before an unload (kill generation bump) must not start
-   * after it: it could name a sample id that is reused by the next kit. */
   st_reset();
-  st_play(0, 0.5f, -1, 7);                       /* tagged with the old generation */
-  atomic_fetch_add(&g_killGen, 1);               /* what unload_all does */
+  st_play(0, 0.5f, -1, 7);
+  atomic_fetch_add(&g_killGen, 1);
   callback_body(out, BLOCK);
   check(st_active(7) == 0, "a play queued before an unload is dropped (stale kill generation)");
-  st_play(0, 0.5f, -1, 8);                       /* tagged with the new generation */
+  st_play(0, 0.5f, -1, 8);
   callback_body(out, BLOCK);
   check(st_active(8) == 1, "a play queued after the unload still plays");
   st_reset();
 
-  /* Same, split across 128-frame callbacks (position carries over). */
   st_reset();
   st_play(0, 0.25f, -1, 1);
   exact = 1;
@@ -999,7 +891,6 @@ static int selftest(void) {
   }
   check(exact, "same play rendered in 128-frame blocks is sample-exact on L and R");
 
-  /* Mono sample: same values on both sides. */
   st_reset();
   st_play(3, 0.5f, -1, 1);
   mixer_process(&g_mixer, &g_ring, out, 1000);
@@ -1010,10 +901,9 @@ static int selftest(void) {
   }
   check(exact, "mono sample plays sample * gain exactly on both L and R");
 
-  /* 2. Voice cap: 9 plays on one key -> 8 live, oldest fading. */
   st_reset();
   for (int i = 0; i < 9; i++) st_play(1, 0.01f, -1, 7);
-  st_play(1, 0.01f, -1, 8); /* another key, untouched */
+  st_play(1, 0.01f, -1, 8);
   mixer_process(&g_mixer, &g_ring, out, 1);
   check(st_live(7) == 8 && st_active(7) == 9, "9th play on a key leaves 8 live voices + 1 fading");
   int oldestFading = 0;
@@ -1023,7 +913,7 @@ static int selftest(void) {
   }
   check(oldestFading, "the stolen voice is the oldest one");
   check(st_live(8) == 1, "other keys are not affected by the cap");
-  mixer_process(&g_mixer, &g_ring, out, stealFrames - 2); /* 1439 frames since the steal */
+  mixer_process(&g_mixer, &g_ring, out, stealFrames - 2);
   check(st_active(7) == 9, "stolen voice is still sounding 1 frame before 30 ms");
   mixer_process(&g_mixer, &g_ring, out, 1);
   check(st_active(7) == 8, "stolen voice is gone at exactly 30 ms");
@@ -1031,8 +921,6 @@ static int selftest(void) {
   mixer_process(&g_mixer, &g_ring, out, 1);
   check(st_live(7) == 8, "20 more plays on the key still leave exactly 8 live voices");
 
-  /* Steal fade curve: one voice at DC 0.5, gain 1; 8 silent plays steal it.
-   * Linear fade over 1440 frames: frame k (0-based) = 0.5 * (1 - (k+1)/1440). */
   st_reset();
   st_play(1, 1.0f, -1, 3);
   mixer_process(&g_mixer, &g_ring, out, 10);
@@ -1047,25 +935,23 @@ static int selftest(void) {
   check(out[2 * 1438] > 0.0f && approx(out[2 * 1438], 0.5f / 1440.0f, 1e-5f), "steal fade is still audible on frame 1438");
   check(out[2 * 1439] == 0.0f && st_active(3) == 0, "steal fade is exactly 0 on frame 1439 and the voice is freed");
 
-  /* 3. Choke: group 4 holds a fresh voice A (gain 0.5) and a voice B (gain 0.5)
-   * already fading slowly; group 5 holds C (gain 0.5). Choke 4 over 20 ms. */
   st_reset();
-  st_play(1, 0.5f, 4, 12);            /* B */
-  st_play(1, 0.5f, 5, 11);            /* C: 0.25 */
-  st_choke(4, 1000.0f);               /* B starts a slow 1 s fade */
+  st_play(1, 0.5f, 4, 12);
+  st_play(1, 0.5f, 5, 11);
+  st_choke(4, 1000.0f);
   mixer_process(&g_mixer, &g_ring, out, 64);
   float bFade = st_voice(12) ? st_voice(12)->fade : -1.0f;
-  st_play(1, 0.5f, 4, 10);            /* A, fresh (keeps the sum under the clip knee) */
+  st_play(1, 0.5f, 4, 10);
   mixer_process(&g_mixer, &g_ring, out, 64);
   check(st_voice(12) && st_voice(12)->fading && bFade < 1.0f && bFade > 0.99f, "voice B is already fading slowly before the choke");
   float bBefore = st_voice(12) ? st_voice(12)->fade : 0.0f;
   st_choke(4, 20.0f);
-  uint32_t fadeFrames = ENGINE_RATE * 20 / 1000; /* 960 */
+  uint32_t fadeFrames = ENGINE_RATE * 20 / 1000;
   mixer_process(&g_mixer, &g_ring, out, fadeFrames + 100);
   int dec = 1, reached = 1;
   for (uint32_t f = 1; f < fadeFrames; f++) if (out[2 * f] > out[2 * (f - 1)]) dec = 0;
   for (uint32_t f = fadeFrames - 1; f < fadeFrames + 100; f++) if (fabsf(out[2 * f] - 0.25f) > 1e-6f) reached = 0;
-  float midWant = 0.25f + (0.25f + 0.25f * bBefore) * 0.5f; /* both fades halfway */
+  float midWant = 0.25f + (0.25f + 0.25f * bBefore) * 0.5f;
   printf("    choke: out[0]=%.6f out[479]=%.6f (want ~%.6f) out[959]=%.6f\n", out[0], out[2 * 479], midWant, out[2 * 959]);
   check(dec, "choke fade decreases monotonically");
   check(approx(out[2 * 479], midWant, 2e-3f) && out[2 * 479] > 0.25f + 0.2f, "choke is a fade, not a cut: halfway both voices are at about half level");
@@ -1078,12 +964,11 @@ static int selftest(void) {
   mixer_process(&g_mixer, &g_ring, out, 2);
   check(st_active(11) == 0 && out[0] == 0.0f, "choke with 0 ms silences on the next frame");
 
-  /* 4. Master ramp: DC 0.5 at gain 1, master 1 -> 0.2 over 10 ms. */
   st_reset();
   st_play(1, 1.0f, -1, 1);
   mixer_process(&g_mixer, &g_ring, out, 16);
   st_push((Cmd){ .type = CMD_MASTER, .gain = 0.2f });
-  uint32_t ramp = (uint32_t)(MASTER_RAMP_MS * ENGINE_RATE / 1000.0f); /* 480 */
+  uint32_t ramp = (uint32_t)(MASTER_RAMP_MS * ENGINE_RATE / 1000.0f);
   mixer_process(&g_mixer, &g_ring, out, ramp + 50);
   float maxStep = 0.0f; int rampMono = 1;
   for (uint32_t f = 1; f < ramp + 50; f++) {
@@ -1097,15 +982,12 @@ static int selftest(void) {
   check(maxStep < 0.5f * 0.8f / ramp * 1.01f, "master ramp has no step bigger than one ramp increment");
   check(out[2 * (ramp - 1)] == 0.5f * 0.2f && out[2 * (ramp + 49)] == 0.5f * 0.2f, "master reaches exactly 0.2 after 10 ms and holds");
 
-  /* 5. Pool headroom: 64 plays on distinct keys. Live voices stay at 56;
-   * the oldest 8 fade over 30 ms. Key 3 has the lowest gain. */
   st_reset();
   for (int i = 0; i < 64; i++) st_play(1, i == 3 ? 0.001f : 0.01f, -1, i);
   mixer_process(&g_mixer, &g_ring, out, 1);
   int oldestFade = 1;
   for (int i = 0; i < 8; i++) if (!st_voice(i) || !st_voice(i)->fading) oldestFade = 0;
   check(st_active(-1) == 64 && st_live(-1) == 56 && oldestFade, "64 plays: 56 live voices, the oldest 8 fading");
-  /* Full pool: the 65th play takes the quietest fading voice (gain * fade). */
   st_play(1, 0.01f, -1, 100);
   mixer_process(&g_mixer, &g_ring, out, 1);
   int othersKept = 1;
@@ -1116,7 +998,6 @@ static int selftest(void) {
   mixer_process(&g_mixer, &g_ring, out, 1);
   check(st_live(-1) == 56 && st_active(-1) == 64, "after 200 more plays: still 56 live voices, pool full of fading ones");
 
-  /* 6. 100 simultaneous full-scale plays at gain 4: no NaN, never above 1. */
   st_reset();
   for (int i = 0; i < 100; i++) st_play(2, 4.0f, i % 3, i);
   float peak = 0.0f; int nan = 0;
@@ -1135,13 +1016,11 @@ static int selftest(void) {
   check(soft_clip(0.8f) == 0.8f && soft_clip(-0.3f) == -0.3f, "soft clip is the identity below 0.8");
   check(soft_clip(1000.0f) <= 1.0f && soft_clip(-1000.0f) >= -1.0f && soft_clip(0.0f / 0.0f) == 0.0f, "soft clip bounds +-1 and maps NaN to 0");
 
-  /* 7. Restart after a stop that was not ours: stale voices are dropped and
-   * the last requested master (set while the device was down) is applied. */
   st_reset();
   st_play(1, 1.0f, -1, 1);
   callback_body(out, 16);
   check(st_active(1) == 1, "voice playing before the device loss");
-  atomic_store(&g_lastMasterBits, float_to_bits(0.5f)); /* a master sent while down */
+  atomic_store(&g_lastMasterBits, float_to_bits(0.5f));
   atomic_store(&g_lostReported, 1);
   printf("    (the next line is the engine's own started event)\n");
   report_started();
@@ -1152,14 +1031,12 @@ static int selftest(void) {
         "restart re-applies the last master (0.5) with a ramp, not a jump");
   atomic_store(&g_lastMasterBits, float_to_bits(1.0f));
 
-  /* 8. unload_all racing a fake audio thread, device "open" (so unload_all
-   * may not touch the voices itself). 2000 load/play/unload cycles. */
   for (int i = 0; i < 4; i++) { g_sampleFree(g_owned[i].data, 0); g_owned[i].data = NULL; atomic_store(&g_slots[i].data, NULL); }
   g_totalBytes = 0;
   st_reset();
   g_sampleFree = quarantine_free;
   g_testAfterGenCheck = after_gen_check;
-  g_devOpen = 1; /* pretend: no g_dev calls happen in unload_all */
+  g_devOpen = 1;
   atomic_store(&g_fakeStop, 0);
   HANDLE th = CreateThread(NULL, 0, fake_audio_thread, NULL, 0, NULL);
   int freedOk = 1;
@@ -1172,7 +1049,7 @@ static int selftest(void) {
     if (unload_all() != 2) freedOk = 0;
   }
   int cbBefore = atomic_load(&g_fakeCallbacks);
-  while (atomic_load(&g_fakeCallbacks) < cbBefore + 2) Sleep(1); /* let it run past the last unload */
+  while (atomic_load(&g_fakeCallbacks) < cbBefore + 2) Sleep(1);
   atomic_store(&g_fakeStop, 1);
   WaitForSingleObject(th, INFINITE);
   CloseHandle(th);
@@ -1186,9 +1063,8 @@ static int selftest(void) {
   for (int i = 0; i < g_quarantined; i++) free(g_quarantine[i]);
   g_quarantined = 0;
   st_publish(0, 1000, 2, gen_ramp);
-  atomic_store(&g_slots[0].data, NULL); /* published then hidden, for the next check */
+  atomic_store(&g_slots[0].data, NULL);
 
-  /* Unpublished sample: a queued play is ignored by the audio thread. */
   st_reset();
   st_play(0, 1.0f, -1, 1);
   mixer_process(&g_mixer, &g_ring, out, 4);
@@ -1204,10 +1080,6 @@ static int selftest(void) {
   return 0;
 }
 
-/* ------------------------------------------------------------------------ */
-/* Main                                                                      */
-/* ------------------------------------------------------------------------ */
-
 static void shutdown_engine(void) {
   device_close();
   unload_all();
@@ -1215,10 +1087,6 @@ static void shutdown_engine(void) {
   g_ctxOk = 0;
 }
 
-/* stdin is only read by the main thread, so no lock per character.
- * Reads one line (without the newline) into `line`. Returns its true length
- * (NUL bytes included), -1 at EOF, or -2 for a line that did not fit (the
- * rest of it is consumed). */
 static long read_line(char *line, size_t cap) {
   size_t n = 0;
   int ch;
@@ -1250,7 +1118,7 @@ int main(int argc, char **argv) {
   int quit = 0;
   while (!quit) {
     long got = read_line(line, sizeof line);
-    if (got == -1) break; /* EOF: the parent is gone */
+    if (got == -1) break;
     if (got == -2) { event_error("line", "line too long"); continue; }
     size_t len = (size_t)got;
     if (len && line[len - 1] == '\r') line[--len] = 0;

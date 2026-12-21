@@ -13,7 +13,6 @@ export interface PadMap {
   hihatInverted: boolean;
 }
 
-/** Last hi-hat CC value, starts at the "closed" end. */
 export interface HihatState {
   value: number;
 }

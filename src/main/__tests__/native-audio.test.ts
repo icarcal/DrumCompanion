@@ -201,10 +201,10 @@ describe('NativeAudioSidecar', () => {
     const { sidecar, child } = setup();
     const slow = sidecar.ping();
     const next = sidecar.stats();
-    jest.advanceTimersByTime(3_001); // ping times out (3 s); stats is now in flight
+    jest.advanceTimersByTime(3_001);
     await expect(slow).rejects.toMatchObject({ code: 'timeout' });
     expect(child().written).toEqual(['ping\n', 'stats\n']);
-    child().reply('{"pong":true}'); // late answer to the timed-out ping
+    child().reply('{"pong":true}');
     child().reply('{"stats":{"open":false}}');
     await expect(next).resolves.toEqual({ open: false });
   });
@@ -327,7 +327,7 @@ describe('NativeAudioSidecar', () => {
     await p0;
     const done = sidecar.shutdown();
     const during = sidecar.ping();
-    expect(sidecar.master(0)).toBe(false); // hot path is dropped while quitting
+    expect(sidecar.master(0)).toBe(false);
     child().reply('{"bye":true}');
     child().emit('exit', 0);
     await done;
@@ -346,7 +346,7 @@ describe('NativeAudioSidecar', () => {
     child().reply('{"pong":true}');
     await p0;
     const c = child();
-    c.kill.mockImplementation(() => true); // stays alive until killed below
+    c.kill.mockImplementation(() => true);
     const done = sidecar.shutdown();
     await jest.advanceTimersByTimeAsync(5_000);
     expect(c.kill).toHaveBeenCalled();
@@ -407,7 +407,7 @@ describe('NativeAudioSidecar', () => {
     const done = sidecar.dispose(700);
     await expect(loading).rejects.toMatchObject({ code: 'crashed' });
     await expect(queued).rejects.toMatchObject({ code: 'crashed' });
-    expect(c.written).toEqual(['load 1 C:/k/big.flac\n', 'quit\n']); // the queued ping is never written
+    expect(c.written).toEqual(['load 1 C:/k/big.flac\n', 'quit\n']);
     c.reply('{"loaded":1,"frames":5}');
     c.reply('{"bye":true}');
     c.emit('exit', 0);
@@ -422,7 +422,7 @@ describe('NativeAudioSidecar', () => {
     child().reply('{"pong":true}');
     await p0;
     const c = child();
-    c.kill.mockImplementation(() => true); // never exits
+    c.kill.mockImplementation(() => true);
     let finished = false;
     const done = sidecar.shutdown().then(() => (finished = true));
     await jest.advanceTimersByTimeAsync(10_000);

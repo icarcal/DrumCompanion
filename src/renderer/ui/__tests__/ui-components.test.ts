@@ -5,7 +5,6 @@ import type { MIDIDeviceInfo } from '../../midi/midi-types';
 import type { DrumMap, DrumPieceId } from '../../drums/drum-types';
 import { GM_DRUM_MAP, YAMAHA_DTX_MAP, DRUM_PIECES } from '../../drums/drum-map';
 
-// --- Mock electronAPI ---
 beforeEach(() => {
   (window as any).electronAPI = {
     saveSettings: jest.fn().mockResolvedValue(undefined),
@@ -16,8 +15,6 @@ beforeEach(() => {
 afterEach(() => {
   delete (window as any).electronAPI;
 });
-
-// --- DeviceSelector Tests ---
 
 describe('DeviceSelector', () => {
   let container: HTMLElement;
@@ -57,7 +54,6 @@ describe('DeviceSelector', () => {
     selector.updateDevices(devices);
 
     const selectEl = container.querySelector('select')!;
-    // Default option + 2 device options
     expect(selectEl.options.length).toBe(3);
     expect(selectEl.options[1].value).toBe('dev-1');
     expect(selectEl.options[1].textContent).toBe('Roland TD-17');
@@ -101,7 +97,6 @@ describe('DeviceSelector', () => {
     selector.updateDevices([]);
 
     const selectEl = container.querySelector('select')!;
-    // Only the default option should remain
     expect(selectEl.options.length).toBe(1);
   });
 
@@ -126,12 +121,10 @@ describe('DeviceSelector', () => {
     document.body.appendChild(container2);
     const selector2 = new DeviceSelector(container2);
 
-    // Need to update devices so the option exists
     const devices: MIDIDeviceInfo[] = [
       { id: 'dev-1', name: 'Roland TD-17', manufacturer: 'Roland', state: 'connected' },
     ];
 
-    // Wait for the async loadSettings to complete
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     selector2.updateDevices(devices);
@@ -200,8 +193,6 @@ describe('DeviceSelector', () => {
   });
 });
 
-// --- MappingEditor Tests ---
-
 describe('MappingEditor', () => {
   let container: HTMLElement;
   let editor: MappingEditor;
@@ -246,13 +237,11 @@ describe('MappingEditor', () => {
   it('displays drum piece names in the table', () => {
     editor.render();
     const firstRowCells = container.querySelectorAll('table tbody tr:first-child td');
-    // First cell should be the drum piece name
     expect(firstRowCells[0].textContent).toBe('Kick');
   });
 
   it('displays MIDI note numbers mapped to each piece', () => {
     editor.render();
-    // Kick is mapped to note 36 in GM
     const rows = container.querySelectorAll('table tbody tr');
     const kickRow = rows[0];
     const noteCell = kickRow.querySelectorAll('td')[1];
@@ -338,9 +327,8 @@ describe('MappingEditor', () => {
     editor.render();
     editor.startMidiLearn('snare');
 
-    // The snare row should have a visual indication of learn mode
     const rows = container.querySelectorAll('table tbody tr');
-    const snareRow = rows[1]; // snare is second in DRUM_PIECES
+    const snareRow = rows[1];
     expect(snareRow.classList.contains('midi-learn-active')).toBe(true);
   });
 
@@ -358,7 +346,6 @@ describe('MappingEditor', () => {
     editor.startMidiLearn('kick');
     editor.handleMidiNote(99);
 
-    // MIDI Learn should be deactivated, no active rows
     const activeRows = container.querySelectorAll('.midi-learn-active');
     expect(activeRows.length).toBe(0);
   });
@@ -369,7 +356,6 @@ describe('MappingEditor', () => {
     editor.handleMidiNote(99);
     const mapAfter = editor.getCurrentMap().noteToPiece;
 
-    // Map should be unchanged
     expect(mapAfter.size).toBe(mapBefore.size);
     expect(mapAfter.get(99)).toBeUndefined();
   });
@@ -406,8 +392,6 @@ describe('MappingEditor', () => {
   });
 });
 
-// --- SettingsPanel Tests ---
-
 describe('SettingsPanel', () => {
   let container: HTMLElement;
   let deviceSelector: DeviceSelector;
@@ -442,7 +426,7 @@ describe('SettingsPanel', () => {
   it('renders a toggle button with gear icon', () => {
     const toggleBtn = container.querySelector('.settings-toggle');
     expect(toggleBtn).not.toBeNull();
-    expect(toggleBtn!.textContent).toContain('\u2699'); // gear icon ⚙
+    expect(toggleBtn!.textContent).toContain('\u2699');
   });
 
   it('toggle opens the panel', () => {
@@ -500,8 +484,8 @@ describe('SettingsPanel', () => {
   });
 
   it('toggle closes an open panel', () => {
-    panel.toggle(); // open
-    panel.toggle(); // close
+    panel.toggle();
+    panel.toggle();
     expect(panel.isVisible()).toBe(false);
   });
 
@@ -520,7 +504,6 @@ describe('SettingsPanel', () => {
     panel.open();
     const panelEl = container.querySelector('.settings-panel');
     expect(panelEl).not.toBeNull();
-    // The device selector should be within the panel
     const selectEl = panelEl!.querySelector('select');
     expect(selectEl).not.toBeNull();
   });
@@ -530,7 +513,6 @@ describe('SettingsPanel', () => {
     mappingEditor.render();
     const panelEl = container.querySelector('.settings-panel');
     expect(panelEl).not.toBeNull();
-    // The mapping editor renders a table
     const tableEl = panelEl!.querySelector('table');
     expect(tableEl).not.toBeNull();
   });

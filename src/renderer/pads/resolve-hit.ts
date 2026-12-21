@@ -1,7 +1,6 @@
 import { HihatState, PadHit, PadMap } from './pad-types';
 
 
-/** 0 = closed … 1 = open. */
 export function hihatOpenness(map: PadMap, hihat: HihatState): number {
   if (map.hihatController === null) return 0;
   const raw = map.hihatInverted ? 127 - hihat.value : hihat.value;

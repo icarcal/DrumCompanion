@@ -14,13 +14,8 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { mainConfig } from './webpack.main.config';
 import { rendererConfig } from './webpack.renderer.config';
 
-// The native audio engine (native/bin/drum-engine.exe) is git-ignored and built on demand. Before
-// package/make, prePackage rebuilds it on Windows when the Zig toolchain is in tools/zig, then
-// ships it when present (main finds it in process.resourcesPath). Without it the app packages
-// fine and the native audio modes show as "not built".
 const NATIVE_ENGINE = path.join(__dirname, 'native', 'bin', 'drum-engine.exe');
 const ZIG = path.join(__dirname, 'tools', 'zig', 'zig.exe');
-// Windows packages only: a stale .exe must never ship in a macOS or Linux build.
 const engineResources = (platform: string = process.platform): string[] =>
   platform === 'win32' && fs.existsSync(NATIVE_ENGINE) ? [NATIVE_ENGINE] : [];
 
@@ -45,7 +40,6 @@ const config: ForgeConfig = {
     asar: true,
     extraResource: engineResources(),
     name: 'DrumCompanion',
-    // Forge picks icon.ico on Windows and icon.png elsewhere (scripts/make-icon.py draws them).
     icon: 'assets/icon',
   },
   rebuildConfig: {},
@@ -65,8 +59,6 @@ const config: ForgeConfig = {
     new AutoUnpackNativesPlugin({}),
     new WebpackPlugin({
       mainConfig,
-      // Forge's default dev CSP falls back to default-src 'self' for connect-src, which blocks
-      // fetch('kit://…') sample loading (and the Google Fonts stylesheet in main.css).
       devContentSecurityPolicy: [
         "default-src 'self' 'unsafe-inline' data:",
         "script-src 'self' 'unsafe-eval' 'unsafe-inline' data:",
@@ -88,8 +80,6 @@ const config: ForgeConfig = {
         ],
       },
     }),
-    // Fuses are used to enable/disable various Electron functionality
-    // at package time, before code signing the application
     new FusesPlugin({
       version: FuseVersion.V1,
       [FuseV1Options.RunAsNode]: false,

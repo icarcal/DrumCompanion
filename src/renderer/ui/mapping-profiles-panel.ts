@@ -7,7 +7,6 @@ import type { PadMap } from '../pads/pad-types';
 
 type Mode = 'idle' | 'save' | 'rename' | 'delete';
 
-/** Settings section: save, load, rename, delete, export and import named pad mappings. */
 export class MappingProfilesPanel {
   private profiles: MappingProfile[];
   private selectedId: string | null;
@@ -42,14 +41,12 @@ export class MappingProfilesPanel {
     this.activeCb = cb;
   }
 
-  /** Marks which profile is the one currently applied (null if none / unknown). */
   setActive(id: string | null): void {
     this.activeId = id && this.profiles.some((p) => p.id === id) ? id : null;
     this.modified = false;
     if (this.activeId) this.selectedId = this.activeId;
   }
 
-  /** The active map was edited since it was loaded/saved. */
   setModified(modified: boolean): void {
     const next = modified && this.activeId !== null;
     if (next === this.modified) return;
@@ -57,13 +54,11 @@ export class MappingProfilesPanel {
     this.render();
   }
 
-  /** One-line informational message (null clears it). */
   setNotice(text: string | null): void {
     this.notice = text;
     this.render();
   }
 
-  /** Stored profiles could not be read: show the message and disable every write action. */
   setLocked(message: string): void {
     this.locked = true;
     this.notice = message;

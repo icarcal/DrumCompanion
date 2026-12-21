@@ -89,8 +89,6 @@ body {
   max-width: 480px;
 }
 
-/* --- Header toolbar: device chip, Customize, Settings (one row) --- */
-
 .toolbar {
   display: flex;
   align-items: center;
@@ -119,7 +117,6 @@ body {
 }
 
 .status-label {
-  /* The chip itself says what it is; keep the label for screen readers only. */
   position: absolute;
   width: 1px;
   height: 1px;
@@ -204,7 +201,6 @@ body {
   min-height: 0;
 }
 
-/* The 3D stage fills the frame edge to edge; the frame takes the row's full height. */
 .kit-frame {
   position: relative;
   height: 100%;
@@ -364,8 +360,6 @@ body {
   }
 }
 
-/* --- Scrollbars (app-wide): slim, dark, no arrow buttons --- */
-
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -391,8 +385,6 @@ body {
 ::-webkit-scrollbar-thumb:active {
   background-color: var(--accent);
 }
-
-/* --- Tips "i" button on the 3D view --- */
 
 .tips {
   position: absolute;
@@ -455,8 +447,6 @@ body {
   font-size: 13px;
   line-height: 1.45;
 }
-
-/* --- Latency chip (toolbar) --- */
 
 .latency-chip {
   display: grid;

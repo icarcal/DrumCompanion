@@ -15,7 +15,6 @@ if (require('electron-squirrel-startup')) {
 
 const store = new Store();
 
-// Must run before app 'ready'.
 protocol.registerSchemesAsPrivileged([
   { scheme: 'kit', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
@@ -23,7 +22,6 @@ protocol.registerSchemesAsPrivileged([
 const devRoot = devRootFor(app.getAppPath());
 const getKitsRoot = (): string => kitsRootFor(app.isPackaged, devRoot, app.getPath('userData'));
 
-// Native low-latency audio sidecar: spawned on first use, killed on quit.
 const nativeAudio = new NativeAudioSidecar({
   exePath: engineExePathFor(app.isPackaged, devRoot, process.resourcesPath),
 });
@@ -36,7 +34,6 @@ const createWindow = (): void => {
     height: 800,
     minWidth: 900,
     minHeight: 600,
-    // Packaged builds take the icon from the executable; dev runs need it set here.
     ...(app.isPackaged ? {} : { icon: `${devRoot}/assets/icon.png` }),
     webPreferences: {
       preload: MAIN_WINDOW_PRELOAD_WEBPACK_ENTRY,
@@ -47,7 +44,6 @@ const createWindow = (): void => {
 
   mainWindow = win;
 
-  // Grant MIDI permissions automatically
   win.webContents.session.setPermissionRequestHandler(
     (_webContents, permission, callback) => callback(isMidiPermission(permission))
   );
@@ -63,7 +59,6 @@ const createWindow = (): void => {
   win.loadURL(MAIN_WINDOW_WEBPACK_ENTRY);
 };
 
-// Settings IPC handlers
 ipcMain.handle(IPC.saveSettings, (_event, key: string, value: unknown) => {
   store.set(key, value);
 });
@@ -81,7 +76,6 @@ app.on('ready', () => {
   createWindow();
 });
 
-// Give the engine up to 700 ms to release the device and exit, then kill it; never orphan it.
 let engineDisposed = false;
 app.on('will-quit', (event) => {
   if (engineDisposed || !nativeAudio.running()) return;

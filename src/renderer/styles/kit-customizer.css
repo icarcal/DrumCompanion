@@ -1,5 +1,3 @@
-/* --- Customize kit: toolbar button --- */
-
 .kc-toggle {
   height: 44px;
   padding: 0 18px 0 15px;
@@ -40,8 +38,6 @@
   color: var(--on-accent);
 }
 
-
-/* --- Drawer --- */
 
 .kc-drawer {
   position: fixed;
@@ -159,7 +155,6 @@
   background: rgba(255, 255, 255, 0.07);
 }
 
-/* Tabs: a wrapping row of pills */
 .kc-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -209,8 +204,6 @@
   gap: 12px;
 }
 
-/* --- Sections and rows --- */
-
 .kc-section {
   padding: 14px 14px 12px;
   border-radius: 14px;
@@ -258,7 +251,6 @@
   color: #c9d3da;
 }
 
-/* Segmented buttons */
 .kc-seg {
   display: flex;
   flex-wrap: wrap;
@@ -296,7 +288,6 @@
   font-size: 11px;
 }
 
-/* Color field: swatch + hex */
 .kc-color {
   display: inline-flex;
   align-items: center;
@@ -339,7 +330,6 @@
   letter-spacing: 0.04em;
 }
 
-/* Slider with readout */
 .kc-slider {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 58px;
@@ -393,7 +383,6 @@
   text-align: center;
 }
 
-/* Text input */
 .kc-text {
   width: 100%;
   padding: 8px 10px;
@@ -411,7 +400,6 @@
   box-shadow: 0 0 0 3px rgba(244, 176, 90, 0.14);
 }
 
-/* Switch */
 .kc-switch {
   position: relative;
   width: 40px;
@@ -443,8 +431,6 @@
   transform: translateX(18px);
   background: #fff;
 }
-
-/* --- Drums: per-drum cards --- */
 
 .kc-drum-card {
   margin-top: 8px;
@@ -491,8 +477,6 @@
 .kc-drum-body[hidden] {
   display: none;
 }
-
-/* --- Hardware cards --- */
 
 .kc-hw-grid {
   display: grid;
@@ -549,8 +533,6 @@
     radial-gradient(circle at 35% 30%, #e6e3da, #a9a69e 40%, #5f5d58 75%);
 }
 
-/* --- Layout --- */
-
 .kc-chips {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -590,8 +572,6 @@
   text-transform: none;
   color: var(--text);
 }
-
-/* --- Buttons --- */
 
 .kc-actions {
   display: flex;
@@ -644,8 +624,6 @@
 .kc-btn-danger:hover:not(:disabled) {
   background: #ee7c7c;
 }
-
-/* --- Presets --- */
 
 .kc-preset-grid {
   display: grid;

@@ -76,10 +76,10 @@ describe('YAMAHA_DTX_MAP', () => {
 
   it('includes multi-zone pad mappings', () => {
     const map = YAMAHA_DTX_MAP.noteToPiece;
-    expect(map.get(40)).toBe('snare');       // snare rim
-    expect(map.get(55)).toBe('crash');       // crash edge
-    expect(map.get(53)).toBe('ride');        // ride bell
-    expect(map.get(59)).toBe('ride');        // ride edge
+    expect(map.get(40)).toBe('snare');
+    expect(map.get(55)).toBe('crash');
+    expect(map.get(53)).toBe('ride');
+    expect(map.get(59)).toBe('ride');
   });
 
   it('has more mappings than GM due to multi-zone pads', () => {

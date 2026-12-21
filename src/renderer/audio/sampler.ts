@@ -1,15 +1,9 @@
-/**
- * Sampler logic shared by both audio engines (Web Audio and the native sidecar):
- * kit loading over kit://, sample choice, gain and the voice/choke constants.
- */
 import { clamp } from '../../shared/parse';
 import { PadHit } from '../pads/pad-types';
 import { parseSfz } from './sfz-parser';
 import { KitDefinition, KitMapping, RoundRobin, SoundKey, buildKit, pickSample, soundKeyFor } from './kit-model';
 
-/** Live voices per sound before the oldest one is faded out. */
 export const MAX_VOICES_PER_SOUND = 8;
-/** Fade for stolen and choked voices. */
 export const VOICE_FADE_S = 0.03;
 
 export function velocityToGain(velocity: number): number {
@@ -20,11 +14,9 @@ const seg = (path: string) => path.split('/').map(encodeURIComponent).join('/');
 
 export interface FetchedKit {
   kit: KitDefinition;
-  /** kit:// URL for a sample path from the SFZ (relative to the SFZ file). */
   sampleUrl(path: string): string;
 }
 
-/** Reads drumcompanion.json and the SFZ over kit:// and builds the kit. */
 export async function fetchKitDefinition(fetchFn: typeof fetch, kitId: string): Promise<FetchedKit> {
   const base = `kit://${kitId}`;
   const mappingRes = await fetchFn(`${base}/drumcompanion.json`);
@@ -41,15 +33,11 @@ export async function fetchKitDefinition(fetchFn: typeof fetch, kitId: string): 
 export interface PlannedHit {
   key: SoundKey;
   path: string;
-  /** Linear gain: velocity curve × SFZ region volume × piece volume. */
   gain: number;
-  /** Playing this sound chokes voices whose chokedBy equals this group. */
   chokeGroup: number | null;
-  /** The group that chokes this sound's voices. */
   chokedBy: number | null;
 }
 
-/** Resolves a hit to the sample to play and its gain; advances the round robin. */
 export function planHit(
   kit: KitDefinition,
   hit: PadHit,

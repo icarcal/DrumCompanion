@@ -52,7 +52,6 @@ export class MIDIManager {
       throw new Error(`MIDI device not found: ${deviceId}`);
     }
 
-    // Disconnect from previous device
     this.disconnectCurrentDevice();
 
     this.selectedInput = input;
@@ -124,7 +123,6 @@ export class MIDIManager {
     } else if (highNibble === NOTE_OFF) {
       type = 'noteoff';
     } else {
-      // Not a note message; ignore
       return;
     }
 

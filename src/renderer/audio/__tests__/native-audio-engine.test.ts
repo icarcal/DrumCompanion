@@ -67,7 +67,6 @@ async function setup() {
   return { engine, bridge, emit };
 }
 
-/** The sample id the engine loaded for a kit-relative path. */
 function idOf(bridge: ReturnType<typeof makeBridge>['bridge'], file: string): number {
   const call = (bridge.load.mock.calls as unknown as [number, string][]).find(([, url]) => url.endsWith(file));
   if (!call) throw new Error(`not loaded: ${file}`);
@@ -133,7 +132,6 @@ describe('NativeAudioEngine', () => {
   it('sends the hi-hat choke inside the play message (one IPC per hit)', async () => {
     const { engine, bridge } = await setup();
     engine.play({ piece: 'hihat-open', zone: 'head' }, 100);
-    // The open hat is group 2 itself; its voices are choked by group 1.
     expect(bridge.play.mock.calls[0][2]).toBe(1);
     expect(bridge.play.mock.calls[0][4]).toBe(2);
     engine.play({ piece: 'hihat-closed', zone: 'head' }, 100);
@@ -300,7 +298,7 @@ describe('NativeAudioEngine', () => {
       emit({ type: 'rerouted' });
       jest.advanceTimersByTime(1000);
       emit({ type: 'started' });
-      expect(bridge.master).toHaveBeenCalledWith(0.6); // a master sent while down was dropped
+      expect(bridge.master).toHaveBeenCalledWith(0.6);
       jest.advanceTimersByTime(5000);
       expect(failures).toEqual([]);
       jest.useRealTimers();
@@ -342,7 +340,7 @@ describe('NativeAudioEngine', () => {
       emit({ type: 'exit', code: 1, expected: false });
       expect(failures).toEqual(['crashed']);
       jest.advanceTimersByTime(5000);
-      expect(failures).toEqual(['crashed']); // the pending stopped check is cancelled
+      expect(failures).toEqual(['crashed']);
       expect(engine.outputLatencyMs()).toBeNull();
     });
 

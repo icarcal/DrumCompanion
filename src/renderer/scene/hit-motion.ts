@@ -1,31 +1,18 @@
-/**
- * Pure hit animation math, ported from the approved mockup's `animatePieces`.
- * No three.js here, so it can be unit tested under jsdom.
- */
 export type MotionKind = 'drum' | 'cymbal' | 'hihat';
 
 export interface MotionState {
-  /** Seconds since the last hit. */
   t: number;
-  /** Velocity of the last hit, 0..1. */
   v: number;
-  /** Wobble amplitude (cymbals and hi-hat only). */
   amp: number;
 }
 
 export interface MotionFrame {
   state: MotionState;
-  /** Drum shell vertical shake, in metres. */
   offsetY: number;
-  /** Added to the piece's resting X rotation. */
   rotX: number;
-  /** Added to the piece's resting Z rotation. */
   rotZ: number;
-  /** Extra Y spin to add this frame (cymbals keep turning slowly after a hit). */
   spinY: number;
-  /** Emissive intensity for the head / cymbal flash. */
   flash: number;
-  /** Hi-hat top cymbal lift, in metres. */
   lift: number;
 }
 
@@ -36,17 +23,14 @@ const AMP_DECAY: Record<MotionKind, number> = { drum: 0, cymbal: 1.3, hihat: 6 }
 
 export const restingMotion = (): MotionState => ({ t: 99, v: 1, amp: 0 });
 
-/** True once the last hit's shake, wobble and flash are too small to see. */
 export const isResting = (s: MotionState): boolean => s.t > 1 && s.amp < 1e-4;
 
-/** State right after a hit with MIDI velocity 0..127. */
 export function hitMotion(kind: MotionKind, s: MotionState, velocity: number): MotionState {
   const v = Math.max(0, Math.min(127, velocity)) / 127;
   const amp = kind === 'drum' ? s.amp : Math.min(AMP_CAP[kind], s.amp + AMP_STEP[kind] * v);
   return { t: 0, v, amp };
 }
 
-/** Advance by dt seconds and return the new state plus the transforms to apply. */
 export function stepMotion(kind: MotionKind, s: MotionState, dt: number): MotionFrame {
   const t = s.t + dt;
   const amp = kind === 'drum' ? s.amp : s.amp * Math.exp(-dt * AMP_DECAY[kind]);

@@ -1,14 +1,8 @@
-/**
- * Named, user-saved items (mapping profiles, kit looks): pure list logic, storage format and JSON
- * import/export. Names are unique ignoring case; stored data is parsed tolerantly, with a backup
- * when part of it is unreadable.
- */
 import { isObj } from '../../shared/parse';
 import type { StoredRead } from './settings-store';
 
 export const MAX_NAME_LENGTH = 60;
 
-/** An item keeps its value under `K`, so stored lists and exported files read naturally. */
 export type NamedItem<K extends string, V> = { id: string; name: string; savedAt: number } & Record<K, V>;
 
 interface Failure {
@@ -20,19 +14,13 @@ export type ImportResult<K extends string, V> = ({ ok: true; name: string } & Re
 export type StoredStatus = 'ok' | 'partial' | 'load-failed';
 
 export interface NamedListSpec<Input, V, K extends string, L extends string> {
-  /** Property holding the value, in items and exported files. */
   valueKey: K;
-  /** Property holding the items in storage. */
   listKey: L;
   idPrefix: string;
   format: string;
-  /** Input as it is stored. */
   store: (input: Input) => V;
-  /** A stored or imported value, or null if it is unusable. */
   parse: (raw: unknown) => V | null;
-  /** Refuse names over MAX_NAME_LENGTH (and shorten stored ones). */
   limitNames: boolean;
-  /** What messages call an item, the value in a file, and the file itself. */
   words: { item: string; value: string; file: string };
 }
 
@@ -47,10 +35,6 @@ function newId(prefix: string): string {
   return `${prefix}${Date.now().toString(36)}${idCounter.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
-/**
- * `name` if free, else `name (2)`, `name (3)`, … (ignoring case). The result never exceeds
- * MAX_NAME_LENGTH: a long base is shortened so the counter always fits.
- */
 export function uniqueName(list: { name: string }[], name: string): string {
   const base = shorten(name);
   const taken = (candidate: string): boolean => list.some((p) => sameName(p.name, candidate));
@@ -82,7 +66,6 @@ export function createNamedList<Input, V, K extends string, L extends string>(sp
     return { ok: true, list: list.map((p) => (p === old ? item : p)), item };
   }
 
-  /** Tolerant: keeps only the valid, unique entries; anything unreadable yields []. */
   function parse(stored: unknown): Item[] {
     const entries = isObj(stored) ? stored[listKey] : undefined;
     if (!Array.isArray(entries)) return [];
@@ -138,11 +121,6 @@ export function createNamedList<Input, V, K extends string, L extends string>(sp
       if (value === null) return fail(`The ${words.value} in that file is invalid.`);
       return { ok: true, name, ...withValue(value) };
     },
-    /**
-     * Decides what to do with the stored list. `partial`: something was dropped or unreadable, so
-     * `backup` holds the raw value to keep before the first overwrite. `load-failed`: the read
-     * itself failed, so nothing must be saved this session.
-     */
     assess({ failed, value }: StoredRead): { list: Item[]; status: StoredStatus; backup: unknown } {
       if (failed) return { list: [], status: 'load-failed', backup: undefined };
       if (value === null || value === undefined) return { list: [], status: 'ok', backup: undefined };

@@ -1,5 +1,5 @@
 import type { MIDIDeviceInfo } from '../midi/midi-types';
-import type {} from '../../shared/ipc'; // window.electronAPI
+import type {} from '../../shared/ipc';
 import { option } from './dom';
 
 export class DeviceSelector {
@@ -16,7 +16,6 @@ export class DeviceSelector {
 
     this.select.addEventListener('change', this.handleChange);
 
-    // Restore last used device asynchronously
     this.restoreLastDevice();
   }
 
@@ -40,11 +39,9 @@ export class DeviceSelector {
       const lastId = await window.electronAPI.loadSettings('lastDeviceId');
       if (typeof lastId === 'string' && lastId) {
         this.lastDeviceId = lastId;
-        // If the option already exists, select it
         this.trySelectLastDevice();
       }
     } catch {
-      // Ignore errors loading settings
     }
   }
 
@@ -61,7 +58,6 @@ export class DeviceSelector {
   updateDevices(devices: MIDIDeviceInfo[]): void {
     const current = this.select.value;
 
-    // Remove all options except the default
     while (this.select.options.length > 1) {
       this.select.remove(1);
     }
@@ -70,8 +66,6 @@ export class DeviceSelector {
       this.select.appendChild(option(device.id, device.name));
     }
 
-    // Pick automatically: keep the current device, else the last used one,
-    // else the first connected device.
     const connected = devices.filter((d) => d.state !== 'disconnected');
     const pick =
       connected.find((d) => d.id === current) ??

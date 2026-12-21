@@ -1,8 +1,3 @@
-/**
- * Renderer entry: MIDI → resolveHit → audio first, then the 3D stage.
- * Node integration is disabled; main-process access goes through window.electronAPI (preload).
- */
-
 import './styles/main.css';
 import './styles/settings.css';
 import './styles/mapping-profiles.css';
@@ -61,7 +56,6 @@ const statusNote = document.getElementById('device-name');
 const lastHit = document.getElementById('last-hit');
 const settingsRoot = document.getElementById('settings-root');
 const kitFrame = kitContainer?.parentElement;
-/** Header toolbar: device status, latency, Customize, Settings. */
 const toolbar = document.getElementById('toolbar');
 
 if (!app || !kitContainer || !kitFrame || !deviceOverlay || !statusPill || !statusNote || !lastHit || !settingsRoot || !toolbar) {
@@ -71,9 +65,6 @@ if (!app || !kitContainer || !kitFrame || !deviceOverlay || !statusPill || !stat
 const pieceNameById = new Map(DRUM_PIECES.map((piece) => [piece.id, piece.name]));
 
 const midiManager = new MIDIManager();
-// Audio engine switch (Settings → Sound → Audio engine): Standard is Web Audio, Low latency and
-// Ultra low are the native sidecar in WASAPI shared / exclusive mode. The controller owns the
-// active engine (engines.audio); see engine-controller.ts.
 const webAudio = new WebAudioEngine();
 const nativeAudio = window.nativeAudio ? new NativeAudioEngine(createIpcBridge(window.nativeAudio)) : null;
 let nativeStatus: NativeStatus = 'missing';
@@ -97,7 +88,6 @@ const soundContainer = document.createElement('div');
 const profilesContainer = document.createElement('div');
 const deviceSelector = new DeviceSelector(deviceSelectorContainer);
 
-/** In-memory fallback until the user runs pad setup; never persisted. */
 let padMap: PadMap = padMapFromDrumMap(getPresetMap('yamaha-dtx'));
 let hihat: HihatState = initialHihatState(padMap);
 let soundValues: SoundSettingsValues = { ...DEFAULT_SOUND_SETTINGS, pieces: {} };
@@ -118,7 +108,6 @@ const setStatus = (label: string, state: 'idle' | 'ok' | 'warn' | 'error', note:
 	statusNote.title = note;
 };
 
-/** Shows the device state: the toolbar chip, the "connect a device" overlay and the pad setup's warning. */
 const showDevice = (connected: boolean, label: string, state: 'ok' | 'warn' | 'error', note: string): void => {
 	setStatus(label, state, note);
 	setOverlayVisible(!connected);
@@ -131,8 +120,6 @@ const updateLastHit = (hit: PadHit, velocity: number): void => {
 	lastHit.textContent = `${name}${zone} (velocity ${velocity})`;
 };
 
-// --- Pad map ---
-
 const setPadMap = (map: PadMap, persist: boolean): void => {
 	padMap = map;
 	hihat = initialHihatState(padMap);
@@ -140,7 +127,6 @@ const setPadMap = (map: PadMap, persist: boolean): void => {
 	if (persist) void save('padMap', serializePadMap(padMap));
 };
 
-/** Stored padMap, else migrated old drumMap, else null (setup needed). */
 const loadPadMap = async (): Promise<PadMap | null> => {
 	const stored = deserializePadMap(await load('padMap'));
 	if (stored) return stored;
@@ -149,13 +135,10 @@ const loadPadMap = async (): Promise<PadMap | null> => {
 		try {
 			return padMapFromDrumMap(deserializeMap(old));
 		} catch {
-			// Unreadable legacy map: fall through to setup
 		}
 	}
 	return null;
 };
-
-// --- Sound settings ---
 
 const soundSaver = debounced<SoundSettingsValues>((values) => void save('soundSettings', values));
 
@@ -194,7 +177,6 @@ const setupSound = async (): Promise<void> => {
 	soundSettings.onChange((values) => {
 		const kitChanged = values.kitId !== soundValues.kitId;
 		const deviceChanged = values.outputDeviceId !== soundValues.outputDeviceId;
-		// The audio engine itself is switched through onEngineSelect.
 		soundValues = values;
 		engines.applyVolumes();
 		soundSaver.save(soundValues);
@@ -202,16 +184,10 @@ const setupSound = async (): Promise<void> => {
 		if (kitChanged && values.kitId) void engines.changeKit(values.kitId);
 	});
 
-	// Starts the saved engine (falling back if needed), applies volumes and the device, loads the kit.
-	// With no kits, SoundSettings shows the fetch-kits message and no kit is loaded.
 	await engines.switchEngine(soundValues.audioEngine);
 };
 
-// --- Kit look ---
-
-/** Shows the saved look and builds the Customize drawer, which saves its changes. */
 const setupLook = (storedLook: StoredRead, storedPresets: StoredRead): KitCustomizer => {
-	// A missing or malformed look falls back field by field to the default (parseKitLook never throws).
 	const { look, canSave, backup } = assessStoredLook(storedLook);
 	scene.applyLook(look);
 
@@ -238,8 +214,6 @@ const setupLook = (storedLook: StoredRead, storedPresets: StoredRead): KitCustom
 	return customizer;
 };
 
-// --- Hits ---
-
 const playHit = (hit: PadHit, velocity: number): void => {
 	engines.audio.play(hit, velocity);
 	scene.hit(hit.piece, velocity);
@@ -250,8 +224,6 @@ const openSetup = (): void => {
 	setupOverlay.open();
 	setupOverlay.setDisconnected(selectedDeviceId === null);
 };
-
-// --- Devices ---
 
 const updateDevices = (): void => {
 	const devices = midiManager.getDevices();
@@ -337,8 +309,6 @@ const setupMidi = async (): Promise<void> => {
 	});
 };
 
-// --- Startup ---
-
 const init = async (): Promise<void> => {
 	attachKeyboardFallback();
 
@@ -350,9 +320,7 @@ const init = async (): Promise<void> => {
 		read('kitLook'),
 		read('kitLookPresets'),
 	]);
-	// A missing or malformed look falls back field by field to the default (parseKitLook never throws).
 	const customizer = setupLook(storedLook, storedLookPresets);
-	// Started with the saved look, so the default one is never painted first.
 	scene.render();
 	soundValues = parseSoundSettings(storedSound);
 	if (storedPadMap) setPadMap(storedPadMap, false);
@@ -378,7 +346,6 @@ const init = async (): Promise<void> => {
 	profilesPanel.render();
 	if (profiles.status === 'load-failed') profilesPanel.setLocked('Profiles could not be loaded');
 	else if (profiles.status === 'partial') profilesPanel.setNotice('Some saved profiles could not be read; a backup was kept.');
-	// The stored map may have been edited after the profile was last loaded or saved.
 	if (activeProfile && JSON.stringify(activeProfile.padMap) !== JSON.stringify(serializePadMap(padMap))) {
 		profilesPanel.setModified(true);
 	}

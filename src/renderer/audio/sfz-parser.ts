@@ -15,7 +15,6 @@ type Opcodes = Record<string, string>;
 
 const NOTE_OFFSETS: Record<string, number> = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
 
-/** Parses "36" or a note name (c4 = 60, c#1, db1). Returns NaN if invalid. */
 function parseKey(value: string): number {
   const v = value.trim();
   if (/^-?\d+$/.test(v)) return parseInt(v, 10);
@@ -33,7 +32,6 @@ function num(value: string | undefined, fallback: number): number {
 
 function toRegion(ops: Opcodes, defaultPath: string): SfzRegion | null {
   if (!ops.sample) return null;
-  // Controllers are never sent, so every CC sits at 0: drop regions whose range excludes 0.
   for (const [name, value] of Object.entries(ops)) {
     if (/^locc\d+$/.test(name) && num(value, 0) > 0) return null;
   }
@@ -55,7 +53,6 @@ function toRegion(ops: Opcodes, defaultPath: string): SfzRegion | null {
   };
 }
 
-// A header, or opcode=value where the value runs to the next " opcode=", header, or end of line.
 const TOKEN = /<(\w+)>|([A-Za-z_]\w*)=(.*?)(?=\s+[A-Za-z_]\w*=|\s*<\w+>|\s*$)/g;
 
 export function parseSfz(text: string): SfzRegion[] {
@@ -73,7 +70,6 @@ export function parseSfz(text: string): SfzRegion[] {
     region = null;
   };
 
-  // `key` must expand to lokey/hikey at its own level so a lower level's lokey/hikey still override it.
   const set = (target: Opcodes, name: string, value: string): void => {
     if (name === 'key') {
       target.lokey = value;
@@ -83,7 +79,7 @@ export function parseSfz(text: string): SfzRegion[] {
     }
   };
 
-  let current: Opcodes | null = null; // opcode target for the active header
+  let current: Opcodes | null = null;
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.replace(/\/\/.*$/, '').trim();
     if (!line || line.startsWith('#')) continue;

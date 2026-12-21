@@ -1,4 +1,3 @@
-/** A small "i" button that shows a popover of tips; closes on outside click or Escape. */
 export class TipsButton {
   private readonly root: HTMLElement;
   private readonly button: HTMLButtonElement;

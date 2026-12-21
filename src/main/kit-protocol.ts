@@ -5,7 +5,6 @@ import type { KitInfo } from '../shared/ipc';
 
 const SCHEME = 'kit://';
 
-/** Maps a kit:// URL to an absolute file path inside kitsRoot, or null if it is not allowed. */
 export function resolveKitPath(kitsRoot: string, url: string): string | null {
   if (!url.startsWith(SCHEME)) return null;
   let rest = url.slice(SCHEME.length).split(/[?#]/)[0];
@@ -14,7 +13,6 @@ export function resolveKitPath(kitsRoot: string, url: string): string | null {
   } catch {
     return null;
   }
-  // Must be a relative path: no leading slash, no drive letter / colon, no backslash, no NUL.
   if (!rest || rest.startsWith('/') || /[:\\\0]/.test(rest)) return null;
   if (rest.split('/').some((seg) => seg === '')) return null;
   const root = path.resolve(kitsRoot);
@@ -23,7 +21,6 @@ export function resolveKitPath(kitsRoot: string, url: string): string | null {
   return resolved;
 }
 
-/** Lists kit folders in kitsRoot that contain a valid drumcompanion.json. */
 export function listKitsIn(kitsRoot: string): KitInfo[] {
   let entries: fs.Dirent[];
   try {
@@ -47,18 +44,15 @@ export function listKitsIn(kitsRoot: string): KitInfo[] {
         kits.push({ id: m.id, name: m.name, credits: m.credits });
       }
     } catch {
-      // not a valid kit folder
     }
   }
   return kits;
 }
 
-/** Dev: <appPath>/kits (appPath is the repo root, see main.ts). Packaged: <userData>/kits. */
 export function kitsRootFor(isPackaged: boolean, appPath: string, userDataPath: string): string {
   return path.join(isPackaged ? userDataPath : appPath, 'kits');
 }
 
-/** Dev: Forge webpack may report <root>/.webpack/main as the app path; map it back to the repo root. */
 export function devRootFor(appPath: string): string {
   return path.basename(path.dirname(appPath)) === '.webpack'
     ? path.resolve(appPath, '..', '..')
@@ -68,7 +62,6 @@ export function devRootFor(appPath: string): string {
 const notFound = (): Response =>
   new Response('Not found', { status: 404, headers: { 'Access-Control-Allow-Origin': '*' } });
 
-/** Serves a kit:// request: 404 for rejected paths or fetch failures, CORS-enabled otherwise. */
 export async function handleKitRequest(
   kitsRoot: string,
   url: string,

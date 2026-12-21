@@ -1,14 +1,3 @@
-/**
- * Manages the native audio sidecar (native/bin/drum-engine.exe): spawns it lazily, writes one
- * command per line, and matches its one-line JSON replies to requests.
- *
- * Replies carry no id. The engine answers commands in order, so requests are queued and only one
- * is in flight at a time. Lines with an "event" key are unsolicited (device stopped/started/
- * rerouted, or a failed play/choke/master) and are never taken as a reply. play/choke/master are
- * fire-and-forget: they write a line and never wait.
- *
- * No Electron imports here, so this runs under Jest and in plain Node.
- */
 import { spawn as nodeSpawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -53,7 +42,6 @@ export function parseLine(line: string): ParsedLine {
   return { kind: 'reply', data: obj };
 }
 
-/** Splits a byte stream into lines (LF or CRLF), keeping partial lines between chunks. */
 export class LineSplitter {
   private buf = '';
   push(chunk: string): string[] {
@@ -66,10 +54,8 @@ export class LineSplitter {
 
 export const ENGINE_EXE = 'drum-engine.exe';
 
-/** Choke fade for the hi-hat, same as the Web engine's VOICE_FADE_S (30 ms). */
 export const CHOKE_FADE_MS = 30;
 
-/** Dev: <repo>/native/bin; packaged: Forge extraResource puts it in resources/. Windows only. */
 export function engineExePathFor(
   isPackaged: boolean,
   devRoot: string,
@@ -80,13 +66,11 @@ export function engineExePathFor(
   return isPackaged ? path.join(resourcesPath, ENGINE_EXE) : path.join(devRoot, 'native', 'bin', ENGINE_EXE);
 }
 
-/** Device index for a saved device name (indexes shift on hot-plug); -1 = system default. */
 export function findDeviceIndex(devices: NativeDevice[], name: string | null): number {
   if (!name) return -1;
   return findDevice(devices, name, (d) => d.name)?.index ?? -1;
 }
 
-/** Engine gain range is 0..16; plain decimal text, no exponent. Null for non-numbers. */
 export function formatGain(g: number): string | null {
   if (typeof g !== 'number' || Number.isNaN(g)) return null;
   return String(Number(clamp(g, 0, 16).toFixed(5)));
@@ -94,7 +78,6 @@ export function formatGain(g: number): string | null {
 
 const isInt = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && Math.abs(n) <= 2 ** 31 - 1;
 
-/** The bits of a ChildProcess this module uses (lets tests pass a fake). */
 export interface SidecarChild {
   stdin: { write(s: string): boolean; end(): void; on(ev: 'error', cb: (e: Error) => void): unknown };
   stdout: { setEncoding(e: BufferEncoding): unknown; on(ev: 'data', cb: (chunk: string) => void): unknown };
@@ -112,7 +95,6 @@ const defaultSpawn: SpawnFn = (exe) =>
 const TIMEOUT_MS = {
   devices: 5_000,
   open: 10_000,
-  // One big FLAC can take a while to decode and resample.
   load: 60_000,
   'unload-all': 10_000,
   ping: 3_000,
@@ -146,7 +128,6 @@ export interface SidecarOptions {
   log?: (msg: string) => void;
 }
 
-/** True if `p` resolves within `ms`. */
 async function settledWithin(p: Promise<void>, ms: number): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout>;
   const timeout = new Promise<false>((r) => {
@@ -160,10 +141,8 @@ async function settledWithin(p: Promise<void>, ms: number): Promise<boolean> {
 export class NativeAudioSidecar {
   private child: SidecarChild | null = null;
   private queue: Pending[] = [];
-  /** Replies still owed to requests that timed out; dropped when they arrive. */
   private stale = 0;
   private expectingExit = false;
-  /** Set while shutdown() runs; new requests wait for it. */
   private stopping: Promise<void> | null = null;
   private errorEvents = 0;
   private readonly listeners = new Set<(e: NativeEvent) => void>();
@@ -177,7 +156,6 @@ export class NativeAudioSidecar {
     this.log = opts.log ?? ((m) => console.warn(`[native-audio] ${m}`));
   }
 
-  /** Whether the engine can be used here (it may not be running yet). */
   status(): NativeStatus {
     if (this.opts.exePath === null) return 'unsupported';
     return this.exists(this.opts.exePath) ? 'ready' : 'missing';
@@ -192,17 +170,10 @@ export class NativeAudioSidecar {
     return () => this.listeners.delete(cb);
   }
 
-  // --- Requests (wait for a reply) ---
-
   async devices(): Promise<NativeDevice[]> {
     return (await this.request('devices', 'devices')) as NativeDevice[];
   }
 
-  /**
-   * Opens by device name (looked up fresh, since indexes can shift); null = system default.
-   * Shared mode falls back to the default when the name is not connected. Exclusive mode never
-   * does: it would take over a device the user did not choose, so it fails instead.
-   */
   async open(mode: NativeMode, deviceName: string | null): Promise<NativeOpened> {
     if (mode !== 'shared' && mode !== 'exclusive') throw new NativeAudioError('failed', `bad mode: ${String(mode)}`);
     const index = deviceName ? findDeviceIndex(await this.devices(), deviceName) : -1;
@@ -233,9 +204,6 @@ export class NativeAudioSidecar {
     return (await this.request('stats', 'stats')) as NativeStats;
   }
 
-  // --- Fire-and-forget (hot path). Dropped when the engine is not running; never spawns. ---
-
-  /** One hit. chokeGroup >= 0 first fades that group (hi-hat), in the same write. */
   play(sampleId: number, gain: number, group: number, voiceKey: number, chokeGroup = -1): boolean {
     const g = formatGain(gain);
     if (!isInt(sampleId) || sampleId < 0 || g === null || !isInt(group) || !isInt(voiceKey)) return false;
@@ -248,13 +216,6 @@ export class NativeAudioSidecar {
     return g !== null && this.send(`master ${g}`);
   }
 
-  // --- Lifecycle ---
-
-  /**
-   * Quits the engine (frees its memory and the device) and waits for it to exit, killing it if it
-   * hangs. Requests queued before it are answered first; requests made meanwhile wait for the
-   * old engine to be gone and then start a fresh one (never reported as a crash).
-   */
   shutdown(): Promise<void> {
     if (this.stopping) return this.stopping;
     const child = this.child;
@@ -270,24 +231,17 @@ export class NativeAudioSidecar {
     return this.stopping;
   }
 
-  /**
-   * App quit: ask the engine to quit and close its stdin (it also exits on EOF), then wait up to
-   * `waitMs` for it to exit and kill it otherwise, so it is never left running.
-   */
   async dispose(waitMs = 700): Promise<void> {
     const child = this.child;
     if (!child) return;
     this.expectingExit = true;
     const exited = this.exitOf(child);
-    // Fail what is pending now: the engine answers quit with bye, which must not be taken as a
-    // reply to them, and the queued lines must not be written to a closed stdin.
-    this.stale = this.queue.length > 0 ? 1 : 0; // the one in flight still answers; drop that line
+    this.stale = this.queue.length > 0 ? 1 : 0;
     this.failPending('native engine is shutting down');
     try {
       child.stdin.write('quit\n');
       child.stdin.end();
     } catch {
-      // already gone
     }
     await this.waitOrKill(child, exited, waitMs);
   }
@@ -302,11 +256,8 @@ export class NativeAudioSidecar {
   private async waitOrKill(child: SidecarChild, exited: Promise<void>, ms: number): Promise<void> {
     if ((await settledWithin(exited, ms)) || this.child !== child) return;
     child.kill();
-    // TerminateProcess normally ends it at once; never wait forever if no exit event comes.
     if (!(await settledWithin(exited, 1_000))) this.onExit(child, null, 'did not exit after kill');
   }
-
-  // --- Internals ---
 
   private emit(e: NativeEvent): void {
     for (const cb of this.listeners) cb(e);
@@ -385,7 +336,6 @@ export class NativeAudioSidecar {
         this.emit({ type: parsed.event });
         return;
       case 'error-event':
-        // Throttled: a burst of failed plays must not flood the log.
         if (this.errorEvents++ % 100 < 5) this.log(`${parsed.cmd} failed: ${parsed.message}`);
         return;
       case 'invalid':
@@ -400,7 +350,6 @@ export class NativeAudioSidecar {
     }
     const p = this.queue.shift();
     if (!p) {
-      // dispose() writes quit without a request; its bye is expected.
       if (!('bye' in parsed.data)) this.log(`reply with no request: ${line.slice(0, 200)}`);
       return;
     }
@@ -412,7 +361,6 @@ export class NativeAudioSidecar {
     this.dispatch();
   }
 
-  /** Rejects every request still waiting for a reply. */
   private failPending(why: string): void {
     const pending = this.queue;
     this.queue = [];

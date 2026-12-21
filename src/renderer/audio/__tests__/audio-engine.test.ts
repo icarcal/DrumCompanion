@@ -67,7 +67,6 @@ function makeFetch(opts: { failPath?: string; sfz?: string; byte?: number; mappi
 async function setup(fetchOpts = {}) {
   const ctx = new FakeCtx();
   const f = makeFetch(fetchOpts);
-  // kit 'b' fails on snare/3.wav, kit 'a' loads fine
   const fn = ((url: string) =>
     url.startsWith('kit://b/') && url.endsWith('snare/3.wav')
       ? Promise.reject(new Error('net down'))
@@ -132,7 +131,6 @@ describe('WebAudioEngine', () => {
     engine.play({ piece: 'snare', zone: 'head' }, 127);
     const voiceGain = ctx.gains[ctx.gains.length - 1].gain.value;
     expect(base).toBeCloseTo(1);
-    // master lives on its own node, piece volume on the voice
     expect(voiceGain).toBeCloseTo(0.5);
     const master = ctx.gains[0];
     expect(master.gain.value).toBeCloseTo(0.5);
@@ -146,7 +144,6 @@ describe('WebAudioEngine', () => {
     engine.play({ piece: 'hihat-closed', zone: 'head' }, 100);
     expect(openGain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, VOICE_FADE_S);
     expect(openSrc.stop).toHaveBeenCalledWith(VOICE_FADE_S);
-    // closed voice itself is not faded
     expect(ctx.sources[1].stop).not.toHaveBeenCalled();
   });
 
@@ -156,10 +153,8 @@ describe('WebAudioEngine', () => {
     const unfaded = ctx.sources.filter((s) => s.stop.mock.calls.length === 0);
     expect(MAX_VOICES_PER_SOUND).toBe(8);
     expect(unfaded).toHaveLength(8);
-    // the oldest were the ones faded
     expect(ctx.sources[0].stop).toHaveBeenCalled();
     expect(ctx.sources[19].stop).not.toHaveBeenCalled();
-    // ended voices are removed from tracking: ending 12 faded ones then playing again fades none extra
     ctx.sources.slice(0, 12).forEach((s) => s.onended?.());
     ctx.sources.slice(12).forEach((s) => s.onended?.());
     engine.play({ piece: 'snare', zone: 'head' }, 100);
@@ -347,7 +342,7 @@ describe('WebAudioEngine.release / acquire', () => {
     await engine.release();
     await expect(engine.loadKit('a')).rejects.toThrow('Audio engine released');
     engine.play({ piece: 'snare', zone: 'head' }, 100);
-    expect(ctxs).toHaveLength(0); // no new AudioContext was opened
+    expect(ctxs).toHaveLength(0);
     engine.acquire();
     await engine.loadKit('a');
     expect(ctxs).toHaveLength(1);

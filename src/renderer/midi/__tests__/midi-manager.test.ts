@@ -1,8 +1,6 @@
 import { MIDIManager } from '../midi-manager';
 import { MIDINoteEvent, MIDIDeviceInfo } from '../midi-types';
 
-// --- Web MIDI API Mocks ---
-
 class MockMIDIInput {
   id: string;
   name: string;
@@ -30,7 +28,6 @@ class MockMIDIInput {
     this.listeners.get(type)?.delete(listener);
   }
 
-  // Helper to simulate a MIDI message
   simulateMessage(data: number[], timestamp = performance.now()): void {
     const event = { data: new Uint8Array(data), timeStamp: timestamp };
     this.listeners.get('midimessage')?.forEach(fn => fn(event));
@@ -56,7 +53,6 @@ function createMockMIDIAccess(inputs: MockMIDIInput[]) {
         stateChangeListeners.delete(listener);
       }
     },
-    // Helper for tests
     simulateStateChange(port: MockMIDIInput) {
       stateChangeListeners.forEach(fn => fn({ port }));
     },
@@ -64,8 +60,6 @@ function createMockMIDIAccess(inputs: MockMIDIInput[]) {
 
   return access;
 }
-
-// --- Tests ---
 
 describe('MIDIManager', () => {
   let manager: MIDIManager;
@@ -124,7 +118,6 @@ describe('MIDIManager', () => {
       const noteCallback = jest.fn();
       manager.onNote(noteCallback);
 
-      // Simulate note on from device 1
       mockInput1.simulateMessage([0x90, 60, 100], 1000);
       expect(noteCallback).toHaveBeenCalledTimes(1);
     });
@@ -136,7 +129,6 @@ describe('MIDIManager', () => {
       const noteCallback = jest.fn();
       manager.onNote(noteCallback);
 
-      // Simulate note on from device 2 (not selected)
       mockInput2.simulateMessage([0x90, 60, 100], 1000);
       expect(noteCallback).not.toHaveBeenCalled();
     });
@@ -150,11 +142,9 @@ describe('MIDIManager', () => {
       manager.selectDevice('input-1');
       manager.selectDevice('input-2');
 
-      // Messages from old device should be ignored
       mockInput1.simulateMessage([0x90, 60, 100], 1000);
       expect(noteCallback).not.toHaveBeenCalled();
 
-      // Messages from new device should arrive
       mockInput2.simulateMessage([0x90, 62, 80], 2000);
       expect(noteCallback).toHaveBeenCalledTimes(1);
     });
@@ -220,7 +210,6 @@ describe('MIDIManager', () => {
       const callback = jest.fn();
       manager.onNote(callback);
 
-      // Channel 9 (0x99 = note on, channel 9)
       mockInput1.simulateMessage([0x99, 36, 127], 8000);
 
       expect(callback).toHaveBeenCalledWith(
@@ -232,7 +221,6 @@ describe('MIDIManager', () => {
       const callback = jest.fn();
       manager.onNote(callback);
 
-      // Channel 5 (0x85 = note off, channel 5)
       mockInput1.simulateMessage([0x85, 42, 0], 9000);
 
       expect(callback).toHaveBeenCalledWith(
@@ -244,9 +232,7 @@ describe('MIDIManager', () => {
       const callback = jest.fn();
       manager.onNote(callback);
 
-      // Control change (0xB0) should be ignored
       mockInput1.simulateMessage([0xB0, 1, 64], 10000);
-      // Program change (0xC0) should be ignored
       mockInput1.simulateMessage([0xC0, 5], 10001);
 
       expect(callback).not.toHaveBeenCalled();

@@ -63,7 +63,6 @@ export class PadSetupOverlay {
 
   handleControl(controller: number, value: number): void {
     if (!this.card) return;
-    // Control events change nothing visible, so skip the re-render.
     this.state = reduceSetup(this.state, { type: 'control', controller, value });
   }
 

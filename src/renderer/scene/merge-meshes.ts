@@ -1,11 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-/**
- * Merges sibling meshes that always draw alike (same parent, material, shadow flags and piece) into
- * one mesh each, so the kit's hundreds of rods, lugs and claws take far fewer draw calls. Anything
- * moved or recolored on its own (heads, cymbals, floor, rug) has its own material and is left alone.
- */
 export function mergeStaticMeshes(root: THREE.Object3D): void {
   const groups = new Map<string, THREE.Mesh[]>();
   root.traverse((o) => {

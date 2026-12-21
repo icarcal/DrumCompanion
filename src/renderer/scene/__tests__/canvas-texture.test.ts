@@ -1,7 +1,6 @@
 import type * as THREE from 'three';
 import { TextureCache, hexToHsl, seeded } from '../canvas-texture';
 
-// three ships as ESM, which this Jest setup does not transform; the cache only needs dispose().
 jest.mock('three', () => ({}));
 const fakeTexture = (): THREE.Texture & { dispose: jest.Mock } => ({ dispose: jest.fn() }) as unknown as THREE.Texture & { dispose: jest.Mock };
 
@@ -51,7 +50,7 @@ describe('helpers', () => {
 
   it('hexToHsl matches the approved wrap color', () => {
     const { h, s, l } = hexToHsl('#6a0f18');
-    expect(h).toBeCloseTo(354.1, 0); // flakes use h-9..h+6 = the approved 345..360
+    expect(h).toBeCloseTo(354.1, 0);
     expect(s).toBeCloseTo(75.2, 0);
     expect(l).toBeCloseTo(23.7, 0);
   });

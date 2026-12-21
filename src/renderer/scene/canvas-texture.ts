@@ -1,7 +1,5 @@
 import * as THREE from 'three';
 
-/** Canvas texture plumbing shared by the look painters: texture creation, a seeded random source, color math, a keyed cache. */
-
 export type Draw = (g: CanvasRenderingContext2D, size: number) => void;
 export type Rng = (a: number, b: number) => number;
 
@@ -24,7 +22,6 @@ export function canvasTex(size: number, draw: Draw, { srgb = true, repeat }: Tex
   return t;
 }
 
-/** mulberry32: small, fast, seeded. Returns a function giving a float in [a, b). */
 export function seeded(seed: number): Rng {
   let s = seed >>> 0;
   return (a, b) => {
@@ -36,14 +33,11 @@ export function seeded(seed: number): Rng {
   };
 }
 
-// ---------------------------------------------------------------- color helpers
-
 export interface Rgb { r: number; g: number; b: number }
 export const hexToRgb = (hex: string): Rgb => {
   const n = parseInt(hex.slice(1), 16);
   return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
 };
-/** h in degrees, s and l in 0..100. */
 export function hexToHsl(hex: string): { h: number; s: number; l: number } {
   const { r, g, b } = hexToRgb(hex);
   const R = r / 255, G = g / 255, B = b / 255;
@@ -65,10 +59,6 @@ export const luminance = (hex: string): number => {
   return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 };
 
-/**
- * Textures by key. get() makes a texture only when its key is new; sweep() disposes every cached
- * texture not in the given in-use set, so dragging a color picker never piles up GPU textures.
- */
 export class TextureCache {
   private readonly map = new Map<string, THREE.Texture>();
 

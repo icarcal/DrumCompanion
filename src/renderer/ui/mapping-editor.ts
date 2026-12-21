@@ -21,13 +21,11 @@ export class MappingEditor {
   }
 
   render(): void {
-    // Clean up previous render
     this.cleanupDOM();
 
     this.editorRoot = document.createElement('div');
     this.editorRoot.classList.add('mapping-editor');
 
-    // Preset selector
     const presetRow = document.createElement('div');
     presetRow.classList.add('preset-row');
 
@@ -59,11 +57,9 @@ export class MappingEditor {
     presetRow.appendChild(presetSelect);
     this.editorRoot.appendChild(presetRow);
 
-    // Table
     const table = document.createElement('table');
     table.classList.add('mapping-table');
 
-    // Header
     const thead = document.createElement('thead');
     const headerRow = document.createElement('tr');
     const headers = ['Drum Piece', 'MIDI Note(s)', 'Actions'];
@@ -75,25 +71,21 @@ export class MappingEditor {
     thead.appendChild(headerRow);
     table.appendChild(thead);
 
-    // Body
     const tbody = document.createElement('tbody');
 
     for (const piece of DRUM_PIECES) {
       const row = document.createElement('tr');
       row.dataset.pieceId = piece.id;
 
-      // Drum Piece column
       const nameCell = document.createElement('td');
       nameCell.textContent = piece.name;
       row.appendChild(nameCell);
 
-      // MIDI Note(s) column
       const noteCell = document.createElement('td');
       noteCell.classList.add('note-cell');
       noteCell.textContent = this.getNotesForPiece(piece.id);
       row.appendChild(noteCell);
 
-      // Actions column
       const actionsCell = document.createElement('td');
       const learnBtn = document.createElement('button');
       learnBtn.textContent = 'Learn';
@@ -130,7 +122,6 @@ export class MappingEditor {
     this.notifyChange();
   }
 
-  /** Replaces the shown map (e.g. after pad setup) without notifying listeners. */
   setMap(map: DrumMap): void {
     this.currentMap = this.cloneMap(map);
     this.updateTableNotes();
@@ -142,12 +133,10 @@ export class MappingEditor {
   }
 
   startMidiLearn(pieceId: DrumPieceId): void {
-    // Clear any previous learn state
     this.clearLearnHighlight();
 
     this.midiLearnTarget = pieceId;
 
-    // Highlight the target row
     if (this.editorRoot) {
       const rows = this.editorRoot.querySelectorAll('table tbody tr');
       for (const row of rows) {
@@ -164,18 +153,15 @@ export class MappingEditor {
       return;
     }
 
-    // Map the note to the target piece
     this.currentMap.noteToPiece.set(note, this.midiLearnTarget);
     this.currentMap.name = 'Custom';
 
     this.midiLearnTarget = null;
     this.clearLearnHighlight();
 
-    // Update the table display
     this.updateTableNotes();
     this.syncPresetSelection();
 
-    // Notify listeners
     this.notifyChange();
   }
 

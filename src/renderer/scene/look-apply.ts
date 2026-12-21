@@ -8,12 +8,6 @@ import {
 } from './look-textures';
 import { TextureCache } from './canvas-texture';
 
-/**
- * Applies a KitLook to an already-built stage, in place: material parameters and colors are updated
- * on the existing (per-piece) materials, canvas textures are regenerated only when their key changes,
- * and layout moves the existing layout groups. Nothing is rebuilt.
- */
-
 type Mat = THREE.MeshStandardMaterial & Partial<Pick<THREE.MeshPhysicalMaterial, 'clearcoat' | 'clearcoatRoughness' | 'isMeshPhysicalMaterial'>>;
 interface Entry { mat: Mat; owner: string }
 
@@ -23,12 +17,10 @@ export interface LookLights {
   fill: THREE.SpotLight;
   rimL: THREE.SpotLight;
   rimR: THREE.SpotLight;
-  /** The haze cones under the rim lights (ShaderMaterial with color and opacity uniforms). */
   beamL: THREE.ShaderMaterial;
   beamR: THREE.ShaderMaterial;
 }
 
-/** Light intensities and beam opacities at brightness 1 (the approved, retuned-for-0.187 values). */
 export const LIGHT_BASE = { hemi: 0.15, key: 70, fill: 25, rimL: 70, rimR: 50, beamL: 0.06, beamR: 0.05 };
 
 interface Surface { color: string; metalness: number; roughness: number; clearcoat: number; clearcoatRoughness: number }
@@ -41,7 +33,6 @@ const HARDWARE: Record<HardwareFinish, Surface> = {
 };
 const CHROME = HARDWARE.chrome;
 
-/** Shell surfaces; the color lives in the texture, so the material color stays white. */
 const FINISH: Record<ShellFinish, Omit<Surface, 'color'>> = {
   sparkle: { metalness: 0.55, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.03 },
   gloss: { metalness: 0.05, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.02 },
@@ -60,7 +51,6 @@ const HEAD = {
 const CYMBAL = {
   traditional: { metalness: 1, roughness: 0.22, bumpScale: 0.9 },
   brilliant: { metalness: 1, roughness: 0.12, bumpScale: 0.7 },
-  // raw, unlathed-looking bronze: less mirror-like so colored stage lights do not paint it
   dark: { metalness: 0.8, roughness: 0.5, bumpScale: 1.2 },
   custom: { metalness: 1, roughness: 0.22, bumpScale: 0.9 },
 } as const;
@@ -68,9 +58,7 @@ const CYMBAL = {
 const FLOOR_ROUGHNESS = { wood: 0.38, dark: 0.3, concrete: 0.85 } as const;
 
 export interface ApplyResult {
-  /** False when a texture was due but painting was not allowed this call; apply again later. */
   complete: boolean;
-  /** True when at least one texture was painted. */
   painted: boolean;
 }
 
@@ -96,7 +84,6 @@ export class LookApplier {
     this.rug = scene.getObjectByName('rug') as THREE.Mesh | undefined;
   }
 
-  /** Applies the whole look. With allowPaint false, slots whose texture is not cached keep their current one. */
   apply(look: KitLook, allowPaint: boolean): ApplyResult {
     this.allowPaint = allowPaint;
     this.complete = true;
@@ -113,7 +100,7 @@ export class LookApplier {
       for (const { mat, owner } of this.entries('shell')) {
         if (owner !== drum) continue;
         if (metalSnare) this.surface(mat, CHROME, null);
-        else if (tex !== undefined) this.surface(mat, shellSurface, tex); // else: keep the old look until painted
+        else if (tex !== undefined) this.surface(mat, shellSurface, tex);
       }
       for (const { mat, owner } of this.entries('hoop')) {
         if (owner !== drum) continue;
@@ -204,7 +191,6 @@ export class LookApplier {
     return this.byRole.get(role) ?? [];
   }
 
-  /** The cached texture for key, painting it if allowed. undefined = not cached and not allowed now. */
   private tex(key: string, make: () => THREE.Texture): THREE.Texture | undefined {
     if (this.cache.has(key)) return this.cache.get(key, make);
     if (!this.allowPaint) {
@@ -215,10 +201,8 @@ export class LookApplier {
     return this.cache.get(key, make);
   }
 
-  /** undefined = not painted yet: keep the current map. */
   private setMap(mat: Mat, tex: THREE.Texture | null | undefined): void {
     if (tex === undefined) return;
-    // Toggling a map on or off changes the shader program.
     if (!!mat.map !== !!tex) mat.needsUpdate = true;
     mat.map = tex;
   }
@@ -234,7 +218,6 @@ export class LookApplier {
     }
   }
 
-  /** Disposes cached textures no material uses any more. */
   private sweep(): void {
     const inUse = new Set<THREE.Texture>();
     for (const list of this.byRole.values()) for (const { mat } of list) if (mat.map) inUse.add(mat.map);
@@ -242,11 +225,6 @@ export class LookApplier {
   }
 }
 
-/**
- * Sets a material's color. Materials registered for highlight() keep their undimmed color in
- * userData.baseColor; update that (StageScene re-applies the highlight right after), so a later
- * highlight() never restores a stale color.
- */
 function setColor(mat: THREE.MeshStandardMaterial, hex: string): void {
   const base = mat.userData.baseColor as THREE.Color | undefined;
   if (base) base.set(hex);

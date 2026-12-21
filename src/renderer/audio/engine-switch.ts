@@ -1,7 +1,3 @@
-/**
- * The Audio engine switch: Standard (Web Audio), Low latency (native shared) and Ultra low
- * (native exclusive), and the fallback rules when a native mode fails.
- */
 import type { OutputDevice } from './audio-engine';
 import { findDevice, normalizeDeviceLabel } from '../../shared/device-label';
 import { messageOf } from '../../shared/errors';
@@ -22,7 +18,6 @@ export const NATIVE_MODE_FOR: Record<Exclude<AudioEngineMode, 'standard'>, Nativ
   ultra: 'exclusive',
 };
 
-/** Why the native modes cannot be used. */
 export const NATIVE_STATUS_TEXT: Record<Exclude<NativeStatus, 'ready'>, string> = {
   missing: 'Native engine not built (npm run build:engine)',
   unsupported: 'Low latency modes are Windows-only',
@@ -32,16 +27,11 @@ export function isAudioEngineMode(v: unknown): v is AudioEngineMode {
   return typeof v === 'string' && (AUDIO_ENGINE_MODES as readonly string[]).includes(v);
 }
 
-/**
- * Where to go when `mode` fails. A missing or crashed engine goes straight to Standard: the
- * sidecar is restarted only when the user picks a native mode again.
- */
 export function fallbackFor(mode: AudioEngineMode, failure: NativeFailure): AudioEngineMode {
   if (mode === 'ultra' && (failure === 'open-failed' || failure === 'stopped' || failure === 'timeout')) return 'low';
   return 'standard';
 }
 
-/** One sentence for Sound settings: what went wrong and what is used now. */
 export function failureReason(
   mode: AudioEngineMode,
   failure: NativeFailure,
@@ -69,11 +59,6 @@ export function failureReason(
 const failureOf = (e: unknown): NativeFailure => (e instanceof NativeEngineError ? e.failure : 'open-failed');
 const deviceOf = (e: unknown): string | null => (e instanceof NativeEngineError ? e.device ?? null : null);
 
-/**
- * Starts `requested`, walking down the fallback chain on failure. Returns the mode that started
- * and the reason for the last fallback (null when the requested mode started). Standard failing
- * is not recoverable and rethrows.
- */
 export async function activateMode(
   requested: AudioEngineMode,
   start: (mode: AudioEngineMode) => Promise<void>,
@@ -94,16 +79,11 @@ export async function activateMode(
   }
 }
 
-/** Finds the same output device in another engine's list by its name (ids differ per engine): exact first, then normalized. */
 export function matchDeviceByLabel(devices: OutputDevice[], label: string | null): string | null {
   if (!label) return null;
   return findDevice(devices, label, (d) => d.label)?.id ?? null;
 }
 
-/**
- * Moves the saved output device to another engine. Standard uses Chromium device ids, the native
- * modes use device names. An id that already fits, or a saved device that is not connected, is kept.
- */
 export function translateDeviceId(id: string | null, target: 'web' | 'native', webDevices: OutputDevice[]): string | null {
   if (!id) return null;
   const web = webDevices.find((d) => d.id === id);

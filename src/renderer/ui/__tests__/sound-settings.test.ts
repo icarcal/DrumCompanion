@@ -330,7 +330,7 @@ describe('SoundSettings audio engine control', () => {
     button('low').focus();
     settings.setEngineBusy(true);
     expect(buttons().every(isDisabled)).toBe(true);
-    expect(buttons().every((b) => !b.disabled)).toBe(true); // aria-disabled keeps keyboard focus
+    expect(buttons().every((b) => !b.disabled)).toBe(true);
     expect(document.activeElement).toBe(button('low'));
     expect(container.querySelector<HTMLSelectElement>('select.kit-select')!.disabled).toBe(true);
     expect(container.querySelector<HTMLSelectElement>('select.output-select')!.disabled).toBe(true);
@@ -378,10 +378,10 @@ describe('SoundSettings audio engine control', () => {
     expect(document.activeElement).toBe(button('ultra'));
     expect(button('ultra').tabIndex).toBe(0);
     button('ultra').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    expect(onSelect).toHaveBeenLastCalledWith('standard'); // wraps
+    expect(onSelect).toHaveBeenLastCalledWith('standard');
     settings.setNativeStatus('missing');
     button('standard').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
-    expect(onSelect).toHaveBeenLastCalledWith('standard'); // skips disabled native options
+    expect(onSelect).toHaveBeenLastCalledWith('standard');
   });
 
   it('warns about Ultra low before it is picked, and announces fallback reasons', () => {
@@ -391,7 +391,7 @@ describe('SoundSettings audio engine control', () => {
     expect(warning.textContent).toBe('Ultra low takes over the output device: other sound on it (YouTube, Spotify) is muted while it is on.');
     expect(button('ultra').title).toBe('Takes over the output device: other sound on it (YouTube, Spotify) is muted while this is on.');
     button('ultra').click();
-    expect(warning.hidden).toBe(true); // the note now says it
+    expect(warning.hidden).toBe(true);
     expect(note().textContent).toContain('Takes over the output device');
     const seg = container.querySelector('.engine-seg')!;
     const described = seg.getAttribute('aria-describedby')!.split(' ');

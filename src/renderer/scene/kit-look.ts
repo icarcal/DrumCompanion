@@ -1,8 +1,3 @@
-/**
- * The kit's look as one JSON-serializable object, its default (the approved look),
- * and `parseKitLook`, which validates and clamps stored or imported looks field by field.
- * Pure: no three.js, so it can be unit tested and shared with the UI.
- */
 import { isObj, num } from '../../shared/parse';
 
 export const SHELL_FINISHES = ['sparkle', 'gloss', 'satin', 'wood', 'pearl'] as const;
@@ -22,56 +17,42 @@ export type FloorType = (typeof FLOOR_TYPES)[number];
 export const SNARE_SHELLS = ['chrome', 'match'] as const;
 export type SnareShell = (typeof SNARE_SHELLS)[number];
 
-/** Drums that have a shell (and so a shell override). */
 export const SHELL_DRUMS = ['kick', 'snare', 'tom-high', 'tom-mid', 'tom-low'] as const;
 export type ShellDrum = (typeof SHELL_DRUMS)[number];
-/** Every piece that can be moved, scaled, spun or hidden. Also the pieces the stage draws (VisualPiece). Stored looks may still have a `throne` key: parseKitLook drops it. */
 export const LAYOUT_PIECES = ['kick', 'snare', 'hihat', 'tom-high', 'tom-mid', 'tom-low', 'crash', 'ride'] as const;
 export type LayoutPiece = (typeof LAYOUT_PIECES)[number];
 
 export interface ShellLook {
   finish: ShellFinish;
-  /** Main color. */
   color: string;
-  /** Second color: wood grain lines, pearl swirls; sparkle/gloss/satin use it for the darker edge shading. */
   color2: string;
-  /** chrome = hoops follow the hardware finish; shell = hoops painted like the shell (wood hoops). */
   hoop: HoopStyle;
 }
 
 export interface PieceLayout {
   visible: boolean;
-  /** Offsets in metres from the piece's default spot (x right, y up, z toward the camera). */
   x: number;
   y: number;
   z: number;
   scale: number;
-  /** Spin around the piece's vertical axis, radians. */
   rotY: number;
 }
 
 export interface KitLook {
   version: 1;
-  /** Kit-wide shell look. */
   shells: ShellLook;
-  /** Per-drum partial overrides merged over `shells` (see resolveShell). The snare's applies when snareShell is 'match'. */
   shellOverrides: Partial<Record<ShellDrum, Partial<ShellLook>>>;
   snareShell: SnareShell;
-  heads: { type: HeadType; /** Used by 'custom'. */ color: string };
-  /** Stands, lugs, claws and hoops whose style is 'chrome'. */
+  heads: { type: HeadType; color: string };
   hardware: HardwareFinish;
-  cymbals: { tone: CymbalTone; /** Used by 'custom'. */ tint: string };
+  cymbals: { tone: CymbalTone; tint: string };
   kickLogo: {
-    /** false = plain front head (headColor only). */
     show: boolean;
     title: string;
     subtitle: string;
     textColor: string;
-    /** The wide ring around the logo. */
     ringColor: string;
-    /** The thin inner ring. */
     accentColor: string;
-    /** The front head itself. */
     headColor: string;
     port: boolean;
   };
@@ -80,21 +61,14 @@ export interface KitLook {
     rugPattern: RugPattern;
     floor: FloorType;
     background: string;
-    /** Side (rim) light colors, screen left and right. */
     lightLeft: string;
     lightRight: string;
-    /** Multiplier on the stage lights, capped so heads do not blow out. */
     brightness: number;
   };
   layout: Record<LayoutPiece, PieceLayout>;
 }
 
 
-/**
- * Clamps. x/z: ±1 m keeps every piece on the rug and in frame; y: ±0.4 m keeps stands on the floor
- * plausibly (and cymbals under the top of the view); scale 0.8–1.25 per the spec; rotY a full turn;
- * brightness 0.5–1.2 (above ~1.2 the coated heads start to clip under the key light).
- */
 export const LAYOUT_LIMITS = {
   x: { min: -1, max: 1 },
   y: { min: -0.4, max: 0.4 },
@@ -117,7 +91,6 @@ function defaultLook(): KitLook {
   return {
     version: 1,
     shells: { finish: 'sparkle', color: '#6a0f18', color2: '#3d070d', hoop: 'chrome' },
-    // The approved look has painted wood hoops on the kick and chrome hoops elsewhere.
     shellOverrides: { kick: { hoop: 'shell' } },
     snareShell: 'chrome',
     heads: { type: 'coated', color: '#ece7da' },
@@ -146,15 +119,11 @@ function defaultLook(): KitLook {
   };
 }
 
-/** The approved look. Frozen deeply; use parseKitLook(undefined) for a mutable copy. */
 export const DEFAULT_LOOK: KitLook = deepFreeze(defaultLook());
 
-/** The shell look for one drum: kit-wide shell merged with that drum's override. */
 export function resolveShell(look: KitLook, drum: ShellDrum): ShellLook {
   return { ...look.shells, ...look.shellOverrides[drum] };
 }
-
-// ---------------------------------------------------------------- parsing
 
 const obj = (v: unknown): Obj => (isObj(v) ? v : {});
 
@@ -174,7 +143,6 @@ const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean'
 
 function text(v: unknown, max: number, fallback: string): string {
   if (typeof v !== 'string') return fallback;
-  // eslint-disable-next-line no-control-regex
   return v.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, max);
 }
 
@@ -188,7 +156,6 @@ function parseShell(v: unknown, d: ShellLook): ShellLook {
   };
 }
 
-/** Keeps only the valid fields of an override; an override with none left is dropped. */
 function parseOverride(v: unknown): Partial<ShellLook> | null {
   if (!isObj(v)) return null;
   const out: Partial<ShellLook> = {};
@@ -212,11 +179,6 @@ function parseLayout(v: unknown, d: PieceLayout): PieceLayout {
   };
 }
 
-/**
- * Validates and clamps a stored or imported look. Every field that is missing, of the wrong type,
- * out of range or an unknown option falls back to (or is clamped toward) the default for that field;
- * unknown fields are dropped. Never throws.
- */
 export function parseKitLook(input: unknown): KitLook {
   const d = DEFAULT_LOOK;
   const o = obj(input);

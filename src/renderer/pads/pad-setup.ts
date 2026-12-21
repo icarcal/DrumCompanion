@@ -38,9 +38,7 @@ export interface SetupState {
   hihatController: number | null;
   hihatInverted: boolean;
   done: boolean;
-  /** Last CC value seen during the hi-hat closed step. */
   closedValue: number | null;
-  /** Last CC value seen during the hi-hat open step. */
   openValue: number | null;
 }
 

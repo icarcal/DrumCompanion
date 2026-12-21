@@ -20,7 +20,6 @@ function swatches(look: KitLook, className: string): HTMLElement {
   return strip;
 }
 
-/** The Presets tab: built-in looks plus the user's saved looks (save, update, rename, delete, export, import). */
 export class PresetsTab {
   private presets: UserLookPreset[];
   private selectedId: string | null = null;
@@ -54,7 +53,6 @@ export class PresetsTab {
     this.render();
   }
 
-  /** Stored looks could not be read: show why and disable every write. */
   setLocked(message: string): void {
     this.locked = true;
     this.notice = message;
@@ -67,7 +65,6 @@ export class PresetsTab {
     return this.root;
   }
 
-  /** Marks the cards whose look is the one shown. */
   syncActive(look: KitLook): void {
     const k = key(look);
     for (const card of this.root.querySelectorAll<HTMLElement>('[data-look-key]')) card.classList.toggle('active', card.dataset.lookKey === k);
@@ -165,7 +162,7 @@ export class PresetsTab {
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') this.confirmName();
       else if (e.key === 'Escape') {
-        e.stopPropagation(); // cancel the edit, keep the drawer open
+        e.stopPropagation();
         this.cancel();
       }
     });

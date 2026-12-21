@@ -9,7 +9,6 @@ const signed = (v: number, unit: string, k = 100): string => {
 };
 const isShellDrum = (p: LayoutPiece): p is ShellDrum => (SHELL_DRUMS as readonly string[]).includes(p);
 
-/** Puts one piece back where it started; a drum also gets its default shell (the kick keeps its painted hoops). */
 export function resetPiece(look: KitLook, piece: LayoutPiece): void {
   look.layout[piece] = { ...DEFAULT_LOOK.layout[piece] };
   if (isShellDrum(piece)) setCustomShell(look, piece, false);

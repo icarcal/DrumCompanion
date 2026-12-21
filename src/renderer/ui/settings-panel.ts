@@ -8,7 +8,6 @@ export class SettingsPanel {
   private isOpen = false;
   private readonly openCbs: (() => void)[] = [];
 
-  /** toggleHost: where the gear button goes (the header toolbar in the app). */
   constructor(
     container: HTMLElement,
     private readonly deviceSelector: DeviceSelector,
@@ -27,7 +26,6 @@ export class SettingsPanel {
     this.section('Advanced: MIDI Mapping', mappingEditor.element, 'mapping-editor-wrapper');
     container.appendChild(this.panel);
 
-    // Starts closed; clicking anywhere outside the panel (and its gear button) closes it.
     document.addEventListener('pointerdown', this.handleOutsidePointer);
   }
 
@@ -52,7 +50,6 @@ export class SettingsPanel {
     for (const cb of this.openCbs) cb();
   }
 
-  /** Called whenever the panel opens (e.g. to close the Customize kit drawer). */
   onOpen(cb: () => void): void {
     this.openCbs.push(cb);
   }

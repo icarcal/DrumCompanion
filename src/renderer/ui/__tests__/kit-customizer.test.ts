@@ -339,7 +339,6 @@ describe('Settings', () => {
     expect(kc.isOpen()).toBe(false);
     kc.show();
     expect(settings.isVisible()).toBe(false);
-    // The gear click itself is outside the drawer too.
     pointer(host.querySelector('.settings-toggle') as Element, 'pointerdown', 0, 0);
     expect(kc.isOpen()).toBe(false);
     settings.destroy();

@@ -2,16 +2,6 @@ import type * as THREE from 'three';
 import { canvasTex, hexToHsl, hexToRgb, luminance, mix, rgba, seeded, type Draw } from './canvas-texture';
 import type { CymbalTone, FloorType, HeadType, KitLook, RugPattern, ShellLook } from './kit-look';
 
-/**
- * Procedural canvas textures for the stage, parameterized by the look.
- * Ported from the approved mockup (docs/superpowers/specs/assets/kit-3d-stage-mockup.html);
- * with the default look every painter draws what the mockup drew.
- * Painters use a seeded random source so a texture keeps its pattern while only its color changes.
- */
-
-// ---------------------------------------------------------------- shells
-
-/** Horizontal light/dark banding the approved sparkle wrap uses (edge → color → edge). */
 function band(g: CanvasRenderingContext2D, s: number, edge: string, center: string): void {
   const grd = g.createLinearGradient(0, 0, s, 0);
   grd.addColorStop(0, edge);
@@ -22,13 +12,11 @@ function band(g: CanvasRenderingContext2D, s: number, edge: string, center: stri
 }
 
 const shellPainters: Record<ShellLook['finish'], (sh: ShellLook) => Draw> = {
-  // Approved: gradient #3d070d → #6a0f18 → #3d070d and flakes hsla(345..360, 90%, 25..80%).
   sparkle: (sh) => (g, s) => {
     const rnd = seeded(11);
     band(g, s, sh.color2, sh.color);
     const { h, s: sat } = hexToHsl(sh.color);
     const flakeSat = Math.min(90, sat * 1.2);
-    // 9000 flakes in 150 random styles of 60 (style parsing, not drawing, is the cost while dragging a color)
     for (let k = 0; k < 150; k++) {
       g.fillStyle = `hsla(${rnd(h - 9, h + 6)},${flakeSat}%,${rnd(25, 80)}%,${rnd(0.3, 1)})`;
       for (let i = 0; i < 60; i++) g.fillRect(rnd(0, s), rnd(0, s), rnd(1, 2.5), rnd(1, 2.5));
@@ -40,7 +28,6 @@ const shellPainters: Record<ShellLook['finish'], (sh: ShellLook) => Draw> = {
   satin: (sh) => (g, s) => {
     const rnd = seeded(12);
     band(g, s, rgba(mix(hexToRgb(sh.color), hexToRgb(sh.color2), 0.35), 1), sh.color);
-    // fine brushed grain so satin reads as a matte lacquer, not a flat plastic
     const dark = hexToRgb(sh.color2);
     for (let i = 0; i < 1400; i++) {
       g.fillStyle = rgba(dark, rnd(0.03, 0.08));
@@ -53,7 +40,6 @@ const shellPainters: Record<ShellLook['finish'], (sh: ShellLook) => Draw> = {
     const grain = hexToRgb(sh.color2);
     g.fillStyle = sh.color;
     g.fillRect(0, 0, s, s);
-    // grain runs around the shell (texture u), with slow waves and a few darker figure lines
     for (let i = 0; i < 260; i++) {
       const y = rnd(0, s);
       const amp = rnd(2, 10);
@@ -96,8 +82,6 @@ const shellPainters: Record<ShellLook['finish'], (sh: ShellLook) => Draw> = {
 export const shellKey = (sh: ShellLook): string => `shell|${sh.finish}|${sh.color}|${sh.color2}`;
 export const shellTexture = (sh: ShellLook): THREE.CanvasTexture => canvasTex(512, shellPainters[sh.finish](sh), { repeat: [4, 1] });
 
-// ---------------------------------------------------------------- heads
-
 export const headKey = (type: HeadType, color: string): string => `head|${type}|${type === 'custom' ? color : ''}`;
 
 export function headTexture(type: HeadType, color: string): THREE.CanvasTexture {
@@ -113,7 +97,6 @@ export function headTexture(type: HeadType, color: string): THREE.CanvasTexture 
         g.fillStyle = `rgba(${bit(255)},${bit(250)},${bit(240)},${rnd(0.02, 0.07) * (type === 'black' ? 0.5 : 1)})`;
         for (let i = 0; i < 200; i++) g.fillRect(rnd(0, s), rnd(0, s), 1.2, 1.2);
       }
-      // stick wear in the center
       const wear = g.createRadialGradient(s * 0.5, s * 0.52, 0, s * 0.5, s * 0.52, s * 0.18);
       const tone = type === 'black' ? '200,200,200' : '90,80,60';
       wear.addColorStop(0, `rgba(${tone},${type === 'black' ? 0.08 : 0.22})`);
@@ -121,7 +104,6 @@ export function headTexture(type: HeadType, color: string): THREE.CanvasTexture 
       g.fillStyle = wear;
       g.fillRect(0, 0, s, s);
     } else {
-      // clear film: a darker collar near the hoop and faint stick marks
       const collar = g.createRadialGradient(s / 2, s / 2, s * 0.4, s / 2, s / 2, s * 0.5);
       collar.addColorStop(0, 'rgba(120,125,135,0)');
       collar.addColorStop(1, 'rgba(120,125,135,.55)');
@@ -163,9 +145,6 @@ export const headBumpTexture = (): THREE.CanvasTexture =>
     { srgb: false },
   );
 
-// ---------------------------------------------------------------- cymbals
-
-/** Radial gradient stops (center → edge) and hammer-mark color per tone; traditional is the approved one. */
 const CYMBAL_STOPS: Record<Exclude<CymbalTone, 'custom'>, { stops: string[]; hammer: string; text: string }> = {
   traditional: { stops: ['#f4d78c', '#c99a45', '#8a6224', '#d7aa56', '#c08e3c', '#9b6c27'], hammer: '70,40,10', text: 'B20 BRONZE' },
   brilliant: { stops: ['#fff3c8', '#f0c874', '#9c7430', '#f6d486', '#e6bb62', '#c99845'], hammer: '120,80,20', text: 'BRILLIANT' },
@@ -174,7 +153,6 @@ const CYMBAL_STOPS: Record<Exclude<CymbalTone, 'custom'>, { stops: string[]; ham
 const STOP_AT = [0, 0.17, 0.19, 0.22, 0.7, 1];
 
 function customStops(tint: string): string[] {
-  // Same lightness profile as traditional, in the tint's hue and saturation.
   const { h, s } = hexToHsl(tint);
   const base = hexToHsl('#c99a45');
   return CYMBAL_STOPS.traditional.stops.map((hex) => {
@@ -242,13 +220,10 @@ export const cymbalBumpTexture = (): THREE.CanvasTexture =>
     { srgb: false },
   );
 
-// ---------------------------------------------------------------- kick front head
-
 type Logo = KitLook['kickLogo'];
 export const logoKey = (l: Logo): string =>
   `logo|${l.show}|${l.title}|${l.subtitle}|${l.textColor}|${l.ringColor}|${l.accentColor}|${l.headColor}|${l.port}`;
 
-/** Sets the largest font (up to `px`) at which `text` fits in `maxW`. */
 function fitFont(g: CanvasRenderingContext2D, style: string, px: number, text: string, maxW: number): void {
   g.font = `${style} ${px}px Georgia`;
   const w = g.measureText(text).width;
@@ -301,11 +276,8 @@ export function logoTexture(l: Logo): THREE.CanvasTexture {
   });
 }
 
-// ---------------------------------------------------------------- stage
-
 export const rugKey = (color: string, pattern: RugPattern): string => `rug|${color}|${pattern}`;
 
-/** Approved rug: #2b1216 with speckles and two gold rings. */
 export function rugTexture(color: string, pattern: RugPattern): THREE.CanvasTexture {
   return canvasTex(512, (g, s) => {
     const rnd = seeded(41);
@@ -357,7 +329,6 @@ export function floorTexture(floor: FloorType): THREE.CanvasTexture {
       }
       return;
     }
-    // planks: the approved wood is hsl(24,32%,9..15%); dark is a painted black stage deck
     const [hue, sat, l0, l1] = floor === 'wood' ? [24, 32, 9, 15] : [220, 6, 4, 7];
     for (let i = 0; i < 16; i++) {
       const y = (i * s) / 16;
