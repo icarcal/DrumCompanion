@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, net, protocol } from 'electron';
 import Store from 'electron-store';
 import { isMidiPermission, isPermissionCheckAllowed } from './permissions';
-import { devRootFor, handleKitRequest, kitsRootFor, listKitsIn } from './kit-protocol';
+import { devRootFor, handleKitRequest, kitsRootsFor, listKits } from './kit-protocol';
 import { NativeAudioSidecar, engineExePathFor } from './native-audio';
 import { registerNativeAudioIpc } from './native-audio-ipc';
 import { IPC } from '../shared/ipc';
@@ -20,13 +20,14 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 const devRoot = devRootFor(app.getAppPath());
-const getKitsRoot = (): string => kitsRootFor(app.isPackaged, devRoot, app.getPath('userData'));
+const getKitsRoots = (): string[] =>
+  kitsRootsFor(app.isPackaged, devRoot, app.getPath('userData'), process.resourcesPath);
 
 const nativeAudio = new NativeAudioSidecar({
   exePath: engineExePathFor(app.isPackaged, devRoot, process.resourcesPath),
 });
 let mainWindow: BrowserWindow | null = null;
-registerNativeAudioIpc(ipcMain, nativeAudio, getKitsRoot, () => mainWindow?.webContents ?? null);
+registerNativeAudioIpc(ipcMain, nativeAudio, getKitsRoots, () => mainWindow?.webContents ?? null);
 
 const createWindow = (): void => {
   const win = new BrowserWindow({
@@ -67,11 +68,11 @@ ipcMain.handle(IPC.loadSettings, (_event, key: string) => {
   return store.get(key);
 });
 
-ipcMain.handle(IPC.listKits, () => listKitsIn(getKitsRoot()));
+ipcMain.handle(IPC.listKits, () => listKits(getKitsRoots()));
 
 app.on('ready', () => {
   protocol.handle('kit', (request) =>
-    handleKitRequest(getKitsRoot(), request.url, (u) => net.fetch(u))
+    handleKitRequest(getKitsRoots(), request.url, (u) => net.fetch(u))
   );
   createWindow();
 });

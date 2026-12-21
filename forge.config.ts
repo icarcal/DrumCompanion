@@ -16,6 +16,7 @@ import { rendererConfig } from './webpack.renderer.config';
 
 const NATIVE_ENGINE = path.join(__dirname, 'native', 'bin', 'drum-engine.exe');
 const ZIG = path.join(__dirname, 'tools', 'zig', 'zig.exe');
+const BUNDLED_KITS = ['avl-black-pearl', 'avl-red-zeppelin', 'avl-blonde-bop'];
 const engineResources = (platform: string = process.platform): string[] =>
   platform === 'win32' && fs.existsSync(NATIVE_ENGINE) ? [NATIVE_ENGINE] : [];
 
@@ -35,6 +36,16 @@ function buildNativeEngine(): void {
   if (result.status !== 0) throw new Error('npm run build:engine failed; fix it or remove tools/zig to package without it.');
 }
 
+function copyBundledKits(resourcesDir: string): void {
+  for (const id of BUNDLED_KITS) {
+    const from = path.join(__dirname, 'kits', id);
+    if (!fs.existsSync(path.join(from, 'drumcompanion.json'))) {
+      throw new Error(`Drum kit "${id}" is missing. Run "npm run fetch-kits" before packaging.`);
+    }
+    fs.cpSync(from, path.join(resourcesDir, 'kits', id), { recursive: true });
+  }
+}
+
 const config: ForgeConfig = {
   packagerConfig: {
     asar: true,
@@ -48,10 +59,11 @@ const config: ForgeConfig = {
       if (platform === 'win32') buildNativeEngine();
       forgeConfig.packagerConfig.extraResource = engineResources(platform);
     },
+    packageAfterCopy: async (_forgeConfig, buildPath) => copyBundledKits(path.dirname(buildPath)),
   },
   makers: [
     new MakerSquirrel({ setupIcon: 'assets/icon.ico' }),
-    new MakerZIP({}, ['darwin']),
+    new MakerZIP({}, ['win32', 'darwin']),
     new MakerRpm({ options: { icon: 'assets/icon.png' } }),
     new MakerDeb({ options: { icon: 'assets/icon.png' } }),
   ],

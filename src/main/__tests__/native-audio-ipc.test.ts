@@ -31,7 +31,7 @@ function setup() {
   const target = { send: jest.fn(), isDestroyed: jest.fn(() => false) };
   let current: typeof target | null = target;
   const root = path.resolve('/kits-root');
-  registerNativeAudioIpc(ipcMain, sidecar as unknown as NativeAudioSidecar, () => root, () => current as unknown as WebContents);
+  registerNativeAudioIpc(ipcMain, sidecar as unknown as NativeAudioSidecar, () => [root], () => current as unknown as WebContents);
   const invoke = (ch: string, ...args: unknown[]) => handlers.get(ch)!({}, ...args);
   const send = (ch: string, ...args: unknown[]) => listeners.get(ch)!({}, ...args);
   return { sidecar, target, invoke, send, emit: (e: NativeEvent) => emit(e), root, clearTarget: (): void => {

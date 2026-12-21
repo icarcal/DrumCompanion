@@ -16,7 +16,7 @@ async function wrap<T>(fn: () => Promise<T>): Promise<NativeResult<T>> {
 export function registerNativeAudioIpc(
   ipcMain: IpcMain,
   sidecar: NativeAudioSidecar,
-  getKitsRoot: () => string,
+  getKitsRoots: () => string[],
   getTarget: () => WebContents | null,
 ): void {
   sidecar.onEvent((event) => {
@@ -31,7 +31,7 @@ export function registerNativeAudioIpc(
   );
   ipcMain.handle(IPC.native.load, (_e, sampleId: number, url: unknown) =>
     wrap(() => {
-      const file = typeof url === 'string' ? resolveKitPath(getKitsRoot(), url) : null;
+      const file = typeof url === 'string' ? resolveKitPath(getKitsRoots(), url) : null;
       if (!file) return Promise.reject(new NativeAudioError('failed', 'load: sample is outside the kits folder'));
       return sidecar.load(sampleId, file);
     }),

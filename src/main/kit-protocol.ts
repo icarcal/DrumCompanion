@@ -4,8 +4,9 @@ import { pathToFileURL } from 'url';
 import type { KitInfo } from '../shared/ipc';
 
 const SCHEME = 'kit://';
+const MANIFEST = 'drumcompanion.json';
 
-export function resolveKitPath(kitsRoot: string, url: string): string | null {
+function resolveIn(kitsRoot: string, url: string): string | null {
   if (!url.startsWith(SCHEME)) return null;
   let rest = url.slice(SCHEME.length).split(/[?#]/)[0];
   try {
@@ -21,7 +22,23 @@ export function resolveKitPath(kitsRoot: string, url: string): string | null {
   return resolved;
 }
 
-export function listKitsIn(kitsRoot: string): KitInfo[] {
+export function resolveKitPath(kitsRoots: string[], url: string): string | null {
+  const candidates = kitsRoots.map((root) => ({ root, file: resolveIn(root, url) }));
+  const owner = candidates.find(({ root, file }) => {
+    if (!file) return false;
+    const kitFolder = path.relative(path.resolve(root), file).split(path.sep)[0];
+    return fs.existsSync(path.join(root, kitFolder, MANIFEST));
+  });
+  return (owner ?? candidates[0])?.file ?? null;
+}
+
+export function listKits(kitsRoots: string[]): KitInfo[] {
+  const byId = new Map<string, KitInfo>();
+  for (const kit of kitsRoots.flatMap(listKitsIn)) if (!byId.has(kit.id)) byId.set(kit.id, kit);
+  return [...byId.values()];
+}
+
+function listKitsIn(kitsRoot: string): KitInfo[] {
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(kitsRoot, { withFileTypes: true });
@@ -32,7 +49,7 @@ export function listKitsIn(kitsRoot: string): KitInfo[] {
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     try {
-      const raw = fs.readFileSync(path.join(kitsRoot, entry.name, 'drumcompanion.json'), 'utf8');
+      const raw = fs.readFileSync(path.join(kitsRoot, entry.name, MANIFEST), 'utf8');
       const m = JSON.parse(raw);
       if (
         m &&
@@ -49,8 +66,9 @@ export function listKitsIn(kitsRoot: string): KitInfo[] {
   return kits;
 }
 
-export function kitsRootFor(isPackaged: boolean, appPath: string, userDataPath: string): string {
-  return path.join(isPackaged ? userDataPath : appPath, 'kits');
+export function kitsRootsFor(isPackaged: boolean, appPath: string, userDataPath: string, resourcesPath: string): string[] {
+  const parents = isPackaged ? [userDataPath, resourcesPath] : [appPath];
+  return parents.map((dir) => path.join(dir, 'kits'));
 }
 
 export function devRootFor(appPath: string): string {
@@ -63,11 +81,11 @@ const notFound = (): Response =>
   new Response('Not found', { status: 404, headers: { 'Access-Control-Allow-Origin': '*' } });
 
 export async function handleKitRequest(
-  kitsRoot: string,
+  kitsRoots: string[],
   url: string,
   fetchFile: (fileUrl: string) => Promise<Response>
 ): Promise<Response> {
-  const resolved = resolveKitPath(kitsRoot, url);
+  const resolved = resolveKitPath(kitsRoots, url);
   if (!resolved) return notFound();
   try {
     const res = await fetchFile(pathToFileURL(resolved).toString());

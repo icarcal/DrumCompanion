@@ -13,7 +13,16 @@ DrumCompanion turns an electronic drum kit into a practice rig: it plays realist
 - Advanced MIDI mapping table with MIDI Learn, plus Yamaha DTX and General MIDI presets
 - Keyboard fallback for quick testing
 
-## Getting Started
+## Install (Windows)
+
+Download from the [Releases page](https://github.com/icarcal/DrumCompanion/releases):
+
+- **DrumCompanion-x.y.z.Setup.exe** installs the app and starts it.
+- **DrumCompanion-win32-x64-x.y.z.zip** needs no install: unzip it and run `DrumCompanion.exe`.
+
+Three AVL drum kits are included. The app is not code-signed, so Windows SmartScreen may warn on first start: choose **More info → Run anyway**.
+
+## Getting Started (from source)
 
 1. Install dependencies:
 
@@ -60,7 +69,7 @@ Then pick a kit in **Settings → Sound**. Each kit's credits show there, and it
 ### Where the app looks for kits
 
 - Running from source (`npm start`): `kits/` in the project folder.
-- Installed app (Windows): `%APPDATA%\DrumCompanion\kits\`. Copy the kit folders from the project's `kits/` folder there (or run `npm run fetch-kits` and copy the result).
+- Installed app (Windows): the three AVL kits come with the app. For more kits, use `%APPDATA%\DrumCompanion\kits\` (a kit there replaces an included one with the same id). Copy the kit folders from the project's `kits/` folder there (or run `npm run fetch-kits` and copy the result).
 
 Each kit is one folder whose name matches the `id` in its `drumcompanion.json`.
 
@@ -123,7 +132,7 @@ To share a kit with everyone, add its download to `scripts/kits.json` and its ma
 - `npm run fetch-kits` - Download the free drum sample kits into `kits/`
 - `npm run build:engine` - Build the native low-latency audio engine (Windows, needs `tools/zig`) and run its self-test
 - `npm run package` - Package the app
-- `npm run make` - Build distributables
+- `npm run make` - Build the Windows installer and the portable zip into `out/make/` (needs `npm run fetch-kits` first)
 - `python scripts/make-icon.py` - Redraw the app icon in `assets/` (needs Pillow)
 
 ## Audio engine (Settings → Sound)
