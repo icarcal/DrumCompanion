@@ -63,7 +63,7 @@ export function getPresetMap(preset: DrumMapPreset): DrumMap {
     case 'yamaha-dtx':
       return YAMAHA_DTX_MAP;
     case 'custom':
-      return GM_DRUM_MAP;
+      return { ...GM_DRUM_MAP, name: 'Custom' };
   }
 }
 

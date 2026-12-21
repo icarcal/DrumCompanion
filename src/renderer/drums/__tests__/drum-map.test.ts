@@ -100,9 +100,10 @@ describe('getPresetMap', () => {
     expect(map).toBe(YAMAHA_DTX_MAP);
   });
 
-  it('returns GM map for "custom" preset (as base)', () => {
+  it('returns the GM notes, named Custom, for the "custom" preset', () => {
     const map = getPresetMap('custom');
-    expect(map).toBe(GM_DRUM_MAP);
+    expect(map.name).toBe('Custom');
+    expect(map.noteToPiece).toEqual(GM_DRUM_MAP.noteToPiece);
   });
 });
 
