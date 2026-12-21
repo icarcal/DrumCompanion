@@ -4,8 +4,40 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>DrumCompanion</title>
+    <style>
+      html { background: #0f1a1f; }
+      #splash {
+        position: fixed;
+        inset: 0;
+        z-index: 2000;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 18px;
+        background: #0f1a1f;
+        color: #eef2f4;
+        font: 600 26px 'Segoe UI', sans-serif;
+      }
+      #splash i {
+        width: 160px;
+        height: 3px;
+        border-radius: 2px;
+        overflow: hidden;
+        background: rgba(255, 255, 255, 0.1);
+      }
+      #splash i::after {
+        content: '';
+        display: block;
+        width: 40%;
+        height: 100%;
+        background: #f4b05a;
+        animation: splash 1.1s ease-in-out infinite alternate;
+      }
+      @keyframes splash { to { transform: translateX(150%); } }
+    </style>
   </head>
   <body>
+    <div id="splash">DrumCompanion<i></i></div>
     <div id="app" class="app">
       <header class="app-header">
         <div class="title-block">

@@ -34,11 +34,13 @@ import { assessStoredLook } from './looks/stored-look';
 import { languageSelect } from './ui/language-select';
 import type { Language } from '../shared/language';
 import { language, t, translatePage } from './i18n/i18n';
+import { hideSplash, loadFonts, nextFrames } from './ui/splash';
 import { LatencyReadout } from './ui/latency-readout';
 import { lookPresets } from './looks/look-presets-store';
 import { type StoredRead, debounced, load, read, save, saverWithBackup } from './storage/settings-store';
 
 translatePage(document);
+loadFonts();
 
 const KEYBOARD_MAP: Record<string, DrumPieceId> = {
 	a: 'kick',
@@ -323,6 +325,7 @@ const setupMidi = async (): Promise<void> => {
 const init = async (): Promise<void> => {
 	attachKeyboardFallback();
 
+	const painted = nextFrames(2);
 	const [storedPadMap, storedSound, storedProfiles, storedActiveProfile, storedLook, storedLookPresets] = await Promise.all([
 		loadPadMap(),
 		load('soundSettings'),
@@ -332,7 +335,9 @@ const init = async (): Promise<void> => {
 		read('kitLookPresets'),
 	]);
 	const customizer = setupLook(storedLook, storedLookPresets);
+	await painted;
 	scene.render();
+	void nextFrames(2).then(hideSplash);
 	soundValues = parseSoundSettings(storedSound);
 	if (storedPadMap) setPadMap(storedPadMap, false);
 
@@ -376,4 +381,7 @@ const init = async (): Promise<void> => {
 	await Promise.all([midiReady, setupSound()]);
 };
 
-void init();
+void init().catch((error) => {
+	hideSplash();
+	throw error;
+});
