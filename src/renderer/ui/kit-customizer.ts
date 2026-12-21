@@ -1,7 +1,8 @@
 import { DEFAULT_LOOK, parseKitLook, type KitLook, type LayoutPiece } from '../scene/kit-look';
 import type { UserLookPreset } from '../looks/look-presets-store';
 import type { Ctx } from './customizer/controls';
-import { el } from './dom';
+import { button, el } from './dom';
+import { sameJson } from '../../shared/parse';
 import { drumsTab, hardwareTab, headsTab, logoTab, stageTab } from './customizer/look-tabs';
 import { layoutTab } from './customizer/layout-tab';
 import { PresetsTab } from './customizer/presets-tab';
@@ -51,6 +52,7 @@ const RESET_ICON =
 
 /** The "Customize kit" drawer: edits the KitLook live on the 3D stage. */
 export class KitCustomizer {
+  /** Never mutated: every edit replaces it, so it can be handed out without copying. */
   private look: KitLook;
   private readonly scene: CustomizerScene;
   private readonly canvasHost: HTMLElement;
@@ -77,14 +79,11 @@ export class KitCustomizer {
     this.scene = opts.scene;
     this.canvasHost = opts.canvasHost;
     this.look = parseKitLook(opts.look);
-    this.presetsTab = new PresetsTab(opts.presets ?? [], () => parseKitLook(this.look), (look) => this.replaceLook(look), opts.now);
+    this.presetsTab = new PresetsTab(opts.presets ?? [], () => this.look, (look) => this.replaceLook(look), opts.now);
 
-    this.toggleBtn = el('button', 'kc-toggle');
-    this.toggleBtn.type = 'button';
-    this.toggleBtn.title = 'Customize kit';
+    this.toggleBtn = button('kc-toggle', '', () => (this.open ? this.close() : this.show()), 'Customize kit');
     this.toggleBtn.setAttribute('aria-expanded', 'false');
     this.toggleBtn.innerHTML = `${BRUSH_ICON}<span>Customize</span>`;
-    this.toggleBtn.addEventListener('click', () => (this.open ? this.close() : this.show()));
 
     this.drawer = el('aside', 'kc-drawer');
     this.drawer.setAttribute('role', 'dialog');
@@ -95,22 +94,17 @@ export class KitCustomizer {
     const actions = el('div', 'kc-header-actions');
     this.undoBtn = this.iconButton('kc-undo', UNDO_ICON, 'Undo', 'Undo (Ctrl+Z)', () => this.undo());
     const reset = this.iconButton('kc-reset', RESET_ICON, 'Reset', 'Back to the default look', () => this.reset());
-    const close = el('button', 'kc-close', '×');
-    close.type = 'button';
-    close.title = 'Close';
+    const close = button('kc-close', '×', () => this.close(), 'Close');
     close.setAttribute('aria-label', 'Close');
-    close.addEventListener('click', () => this.close());
     actions.append(this.undoBtn, reset, close);
     header.append(titles, actions);
 
     const nav = el('nav', 'kc-tabs');
     nav.setAttribute('role', 'tablist');
     for (const t of TABS) {
-      const b = el('button', 'kc-tab', t.label);
-      b.type = 'button';
+      const b = button('kc-tab', t.label, () => this.setTab(t.id));
       b.dataset.tab = t.id;
       b.setAttribute('role', 'tab');
-      b.addEventListener('click', () => this.setTab(t.id));
       this.tabButtons.set(t.id, b);
       nav.appendChild(b);
     }
@@ -126,7 +120,7 @@ export class KitCustomizer {
     this.canvasHost.addEventListener('pointerup', this.onCanvasUp, true);
   }
 
-  /** Called after every change with a copy of the new look (persist it). */
+  /** Called after every change with the new look (persist it). */
   onLookChange(cb: (look: KitLook) => void): void {
     this.lookCb = cb;
   }
@@ -201,7 +195,7 @@ export class KitCustomizer {
   }
 
   reset(): void {
-    this.replaceLook(parseKitLook(DEFAULT_LOOK));
+    this.replaceLook(DEFAULT_LOOK);
   }
 
   destroy(): void {
@@ -218,25 +212,28 @@ export class KitCustomizer {
   private edit = (mutate: (look: KitLook) => void, final: boolean): void => {
     // A final or discrete edit never joins an open gesture (e.g. a color drag whose `change` never fired).
     if (final) this.history.end();
-    const before = parseKitLook(this.look);
-    mutate(this.look);
-    this.look = parseKitLook(this.look);
-    const changed = JSON.stringify(before) !== JSON.stringify(this.look);
-    if (changed) this.history.begin(before);
+    const draft = parseKitLook(this.look);
+    mutate(draft);
+    const next = parseKitLook(draft);
+    const changed = !sameJson(next, this.look);
+    if (changed) {
+      this.history.begin(this.look);
+      this.look = next;
+    }
     if (final) this.history.end();
     if (changed) this.changed();
   };
 
   /** Replaces the whole look as one undo step (presets, reset). */
   private replaceLook(look: KitLook): void {
-    this.edit((l) => Object.assign(l, parseKitLook(look)), true);
+    this.edit((l) => Object.assign(l, look), true);
   }
 
   private changed(): void {
-    this.scene.applyLook(parseKitLook(this.look));
+    this.scene.applyLook(this.look);
     this.syncAll();
     this.updateHighlight();
-    this.lookCb?.(parseKitLook(this.look));
+    this.lookCb?.(this.look);
   }
 
   private syncAll(): void {
@@ -286,11 +283,8 @@ export class KitCustomizer {
   }
 
   private iconButton(cls: string, icon: string, label: string, title: string, fn: () => void): HTMLButtonElement {
-    const b = el('button', `kc-head-btn ${cls}`);
-    b.type = 'button';
-    b.title = title;
+    const b = button(`kc-head-btn ${cls}`, '', fn, title);
     b.innerHTML = `${icon}<span>${label}</span>`;
-    b.addEventListener('click', fn);
     return b;
   }
 

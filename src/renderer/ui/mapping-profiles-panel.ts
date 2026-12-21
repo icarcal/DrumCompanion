@@ -1,14 +1,7 @@
-import {
-  MAX_NAME_LENGTH,
-  MappingProfile,
-  addProfile,
-  deleteProfile,
-  exportProfile,
-  parseImportedProfile,
-  renameProfile,
-  uniqueName,
-  updateProfile,
-} from '../pads/mapping-profiles';
+import { mappingProfiles, type MappingProfile } from '../pads/mapping-profiles';
+import { MAX_NAME_LENGTH, uniqueName } from '../storage/named-list';
+import { button, el, option } from './dom';
+import { downloadJson, jsonFileInput } from './json-file';
 import { deserializePadMap } from '../pads/pad-map-store';
 import type { PadMap } from '../pads/pad-types';
 
@@ -106,18 +99,11 @@ export class MappingProfilesPanel {
   }
 
   private build(): void {
-    const root = document.createElement('div');
-    root.className = 'mapping-profiles';
+    const root = el('div', 'mapping-profiles');
     const sel = this.selected();
 
-    const select = document.createElement('select');
-    select.className = 'profile-select';
-    for (const p of this.profiles) {
-      const option = document.createElement('option');
-      option.value = p.id;
-      option.textContent = p.name;
-      select.appendChild(option);
-    }
+    const select = el('select', 'profile-select');
+    select.append(...this.profiles.map((p) => option(p.id, p.name)));
     if (sel) select.value = sel.id;
     select.addEventListener('change', () => {
       this.selectedId = select.value;
@@ -128,26 +114,14 @@ export class MappingProfilesPanel {
     root.appendChild(select);
 
     if (sel && sel.id === this.activeId) {
-      const tag = document.createElement('div');
-      if (this.modified) {
-        tag.className = 'profile-modified';
-        tag.textContent = 'Active (modified since loaded)';
-      } else {
-        tag.className = 'profile-active';
-        tag.textContent = 'Active';
-      }
-      root.appendChild(tag);
+      root.appendChild(
+        this.modified ? el('div', 'profile-modified', 'Active (modified since loaded)') : el('div', 'profile-active', 'Active'),
+      );
     }
 
-    if (this.notice) {
-      const note = document.createElement('div');
-      note.className = 'profile-notice';
-      note.textContent = this.notice;
-      root.appendChild(note);
-    }
+    if (this.notice) root.appendChild(el('div', 'profile-notice', this.notice));
 
-    const buttons = document.createElement('div');
-    buttons.className = 'profile-buttons';
+    const buttons = el('div', 'profile-buttons');
     const has = sel !== undefined;
     const lock = this.locked;
     buttons.append(
@@ -161,20 +135,13 @@ export class MappingProfilesPanel {
     );
     root.appendChild(buttons);
 
-    const fileInput = document.createElement('input');
-    fileInput.type = 'file';
-    fileInput.accept = '.json';
-    fileInput.className = 'profile-import-file';
-    fileInput.hidden = true;
-    fileInput.addEventListener('change', () => void this.doImport(fileInput));
+    const fileInput = jsonFileInput('profile-import-file', (text) => this.doImport(text));
     root.appendChild(fileInput);
 
     if (this.mode === 'save' || this.mode === 'rename') root.appendChild(this.nameRow());
     if (this.mode === 'delete' && sel) root.appendChild(this.deleteRow(sel));
 
-    const err = document.createElement('div');
-    err.className = 'profile-error';
-    err.textContent = this.error;
+    const err = el('div', 'profile-error', this.error);
     err.hidden = !this.error;
     root.appendChild(err);
 
@@ -182,12 +149,8 @@ export class MappingProfilesPanel {
   }
 
   private button(className: string, label: string, disabled: boolean, onClick: () => void): HTMLButtonElement {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = className;
-    b.textContent = label;
+    const b = button(className, label, onClick);
     b.disabled = disabled;
-    b.addEventListener('click', onClick);
     return b;
   }
 
@@ -200,11 +163,9 @@ export class MappingProfilesPanel {
   }
 
   private nameRow(): HTMLElement {
-    const row = document.createElement('div');
-    row.className = 'profile-name-row';
-    const input = document.createElement('input');
+    const row = el('div', 'profile-name-row');
+    const input = el('input', 'profile-name');
     input.type = 'text';
-    input.className = 'profile-name';
     input.placeholder = 'Profile name';
     input.maxLength = MAX_NAME_LENGTH;
     input.value = this.nameDraft;
@@ -224,12 +185,9 @@ export class MappingProfilesPanel {
   }
 
   private deleteRow(sel: MappingProfile): HTMLElement {
-    const row = document.createElement('div');
-    row.className = 'profile-delete-row';
-    const text = document.createElement('span');
-    text.textContent = `Delete "${sel.name}"?`;
+    const row = el('div', 'profile-delete-row');
     row.append(
-      text,
+      el('span', '', `Delete "${sel.name}"?`),
       this.button('profile-delete-yes', 'Yes', false, () => this.confirmDelete(sel)),
       this.button('profile-delete-no', 'No', false, () => this.cancel()),
     );
@@ -250,20 +208,20 @@ export class MappingProfilesPanel {
 
   private confirmName(): void {
     if (this.mode === 'save') {
-      const r = addProfile(this.profiles, this.nameDraft, this.getMap(), this.now());
+      const r = mappingProfiles.add(this.profiles, this.nameDraft, this.getMap(), this.now());
       if ('error' in r) return this.fail(r.error);
       this.mode = 'idle';
       this.error = '';
-      this.selectedId = r.profile.id;
-      this.commit(r.profiles);
-      this.setActiveId(r.profile.id);
+      this.selectedId = r.item.id;
+      this.commit(r.list);
+      this.setActiveId(r.item.id);
       this.render();
     } else if (this.mode === 'rename' && this.selectedId) {
-      const r = renameProfile(this.profiles, this.selectedId, this.nameDraft);
+      const r = mappingProfiles.rename(this.profiles, this.selectedId, this.nameDraft);
       if ('error' in r) return this.fail(r.error);
       this.mode = 'idle';
       this.error = '';
-      this.commit(r.profiles);
+      this.commit(r.list);
       this.render();
     }
   }
@@ -272,7 +230,7 @@ export class MappingProfilesPanel {
     this.mode = 'idle';
     this.error = '';
     const wasActive = this.activeId === sel.id;
-    this.commit(deleteProfile(this.profiles, sel.id));
+    this.commit(mappingProfiles.remove(this.profiles, sel.id));
     this.selectedId = this.profiles[0]?.id ?? null;
     if (wasActive) this.setActiveId(null);
     this.render();
@@ -292,10 +250,10 @@ export class MappingProfilesPanel {
   private doUpdate(): void {
     const sel = this.selected();
     if (!sel) return;
-    const r = updateProfile(this.profiles, sel.id, this.getMap(), this.now());
+    const r = mappingProfiles.update(this.profiles, sel.id, this.getMap(), this.now());
     if ('error' in r) return this.fail(r.error);
     this.error = '';
-    this.commit(r.profiles);
+    this.commit(r.list);
     this.setActiveId(sel.id);
     this.render();
   }
@@ -303,35 +261,20 @@ export class MappingProfilesPanel {
   private doExport(): void {
     const sel = this.selected();
     if (!sel) return;
-    const blob = new Blob([JSON.stringify(exportProfile(sel), null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${sel.name.replace(/[\\/:*?"<>|]/g, '_')}.drumcompanion-mapping.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    downloadJson(mappingProfiles.toFile(sel), sel.name, 'drumcompanion-mapping.json');
   }
 
-  private async doImport(input: HTMLInputElement): Promise<void> {
-    const file = input.files?.[0];
-    if (!file) return;
-    let text: string;
-    try {
-      text = await file.text();
-    } catch {
-      return this.fail('Could not read that file.');
-    }
-    const parsed = parseImportedProfile(text);
+  private doImport(text: string | null): void {
+    if (text === null) return this.fail('Could not read that file.');
+    const parsed = mappingProfiles.parseFile(text);
     if ('error' in parsed) return this.fail(parsed.error);
     const map = deserializePadMap(parsed.padMap);
     if (!map) return this.fail('The mapping in that file is invalid.');
-    const r = addProfile(this.profiles, uniqueName(this.profiles, parsed.name), map, this.now());
+    const r = mappingProfiles.add(this.profiles, uniqueName(this.profiles, parsed.name), map, this.now());
     if ('error' in r) return this.fail(r.error);
     this.error = '';
-    this.selectedId = r.profile.id;
-    this.commit(r.profiles);
+    this.selectedId = r.item.id;
+    this.commit(r.list);
     this.render();
   }
 }

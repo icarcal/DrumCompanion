@@ -1,24 +1,14 @@
-import { parseKitLook, type KitLook } from '../../scene/kit-look';
+import type { KitLook } from '../../scene/kit-look';
 import { BUILT_IN_PRESETS } from '../../scene/kit-look-presets';
-import {
-  MAX_PRESET_NAME_LENGTH,
-  addPreset,
-  deletePreset,
-  exportPreset,
-  parseImportedLook,
-  renamePreset,
-  uniquePresetName,
-  updatePreset,
-  type UserLookPreset,
-} from '../../looks/look-presets-store';
+import { lookPresets, type UserLookPreset } from '../../looks/look-presets-store';
+import { MAX_NAME_LENGTH, uniqueName } from '../../storage/named-list';
+import { downloadJson, jsonFileInput } from '../json-file';
 import { section } from './controls';
 import { button, el } from '../dom';
 
 type Mode = 'idle' | 'save' | 'rename' | 'delete';
 
-/** A deep, validated copy: presets (built-in or saved) are never handed out or mutated. */
-export const copyLook = (look: KitLook): KitLook => parseKitLook(JSON.parse(JSON.stringify(look)));
-const key = (look: KitLook): string => JSON.stringify(parseKitLook(look));
+const key = (look: KitLook): string => JSON.stringify(look);
 
 function swatches(look: KitLook, className: string): HTMLElement {
   const strip = el('span', className);
@@ -100,7 +90,7 @@ export class PresetsTab {
     const s = section('Built-in looks');
     const grid = el('div', 'kc-preset-grid');
     for (const p of BUILT_IN_PRESETS) {
-      const card = button('kc-preset-card', '', () => this.apply(copyLook(p.look)));
+      const card = button('kc-preset-card', '', () => this.apply(p.look));
       card.dataset.preset = p.id;
       card.dataset.lookKey = key(p.look);
       card.append(swatches(p.look, 'kc-swatches'), el('span', 'kc-preset-name-label', p.name));
@@ -120,7 +110,7 @@ export class PresetsTab {
         this.selectedId = p.id;
         this.mode = 'idle';
         this.error = '';
-        this.apply(copyLook(p.look));
+        this.apply(p.look);
         this.render();
       });
       row.dataset.id = p.id;
@@ -140,18 +130,14 @@ export class PresetsTab {
       return x;
     };
     bar.append(
-      b('kc-btn-primary kc-save-new', 'Save as new', lock, () => this.startMode('save', uniquePresetName(this.presets, 'My look'))),
+      b('kc-btn-primary kc-save-new', 'Save as new', lock, () => this.startMode('save', uniqueName(this.presets, 'My look'))),
       b('kc-update', 'Update', !sel || lock, () => this.doUpdate()),
       b('kc-rename', 'Rename', !sel || lock, () => this.startMode('rename', sel?.name ?? '')),
       b('kc-delete', 'Delete', !sel || lock, () => this.startMode('delete', '')),
       b('kc-export', 'Export', !sel, () => this.doExport()),
       b('kc-import', 'Import', lock, () => file.click()),
     );
-    const file = el('input', 'kc-import-file');
-    file.type = 'file';
-    file.accept = '.json,application/json';
-    file.hidden = true;
-    file.addEventListener('change', () => void this.doImport(file));
+    const file = jsonFileInput('kc-import-file', (text) => this.doImport(text));
     s.append(bar, file);
 
     if (this.mode === 'save' || this.mode === 'rename') s.appendChild(this.nameRow());
@@ -172,7 +158,7 @@ export class PresetsTab {
     const row = el('div', 'kc-confirm kc-name-row');
     const input = el('input', 'kc-text kc-preset-name');
     input.type = 'text';
-    input.maxLength = MAX_PRESET_NAME_LENGTH;
+    input.maxLength = MAX_NAME_LENGTH;
     input.placeholder = 'Look name';
     input.value = this.nameDraft;
     input.addEventListener('input', () => (this.nameDraft = input.value));
@@ -215,13 +201,13 @@ export class PresetsTab {
   private confirmName(): void {
     const r =
       this.mode === 'save'
-        ? addPreset(this.presets, this.nameDraft, this.current(), this.now())
-        : renamePreset(this.presets, this.selectedId ?? '', this.nameDraft);
+        ? lookPresets.add(this.presets, this.nameDraft, this.current(), this.now())
+        : lookPresets.rename(this.presets, this.selectedId ?? '', this.nameDraft);
     if ('error' in r) return this.fail(r.error);
     this.mode = 'idle';
     this.error = '';
-    this.selectedId = r.preset.id;
-    this.commit(r.presets);
+    this.selectedId = r.item.id;
+    this.commit(r.list);
     this.render();
   }
 
@@ -229,52 +215,36 @@ export class PresetsTab {
     this.mode = 'idle';
     this.error = '';
     this.selectedId = null;
-    this.commit(deletePreset(this.presets, id));
+    this.commit(lookPresets.remove(this.presets, id));
     this.render();
   }
 
   private doUpdate(): void {
-    const r = updatePreset(this.presets, this.selectedId ?? '', this.current(), this.now());
+    const r = lookPresets.update(this.presets, this.selectedId ?? '', this.current(), this.now());
     if ('error' in r) return this.fail(r.error);
     this.mode = 'idle';
     this.error = '';
-    this.commit(r.presets);
+    this.commit(r.list);
     this.render();
   }
 
   private doExport(): void {
     const sel = this.presets.find((p) => p.id === this.selectedId);
     if (!sel) return;
-    const blob = new Blob([JSON.stringify(exportPreset(sel), null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = el('a');
-    a.href = url;
-    a.download = `${sel.name.replace(/[\\/:*?"<>|]/g, '_')}.drumcompanion-look.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    downloadJson(lookPresets.toFile(sel), sel.name, 'drumcompanion-look.json');
   }
 
-  private async doImport(input: HTMLInputElement): Promise<void> {
-    const f = input.files?.[0];
-    input.value = '';
-    if (!f) return;
-    let text: string;
-    try {
-      text = await f.text();
-    } catch {
-      return this.fail('Could not read that file.');
-    }
-    const parsed = parseImportedLook(text);
+  private doImport(text: string | null): void {
+    if (text === null) return this.fail('Could not read that file.');
+    const parsed = lookPresets.parseFile(text);
     if ('error' in parsed) return this.fail(parsed.error);
-    const r = addPreset(this.presets, uniquePresetName(this.presets, parsed.name), parsed.look, this.now());
+    const r = lookPresets.add(this.presets, uniqueName(this.presets, parsed.name), parsed.look, this.now());
     if ('error' in r) return this.fail(r.error);
     this.error = '';
     this.mode = 'idle';
-    this.selectedId = r.preset.id;
-    this.commit(r.presets);
-    this.apply(copyLook(r.preset.look));
+    this.selectedId = r.item.id;
+    this.commit(r.list);
+    this.apply(r.item.look);
     this.render();
   }
 }

@@ -1,5 +1,5 @@
 import { MappingProfilesPanel } from '../mapping-profiles-panel';
-import { addProfile, exportProfile, MappingProfile } from '../../pads/mapping-profiles';
+import { mappingProfiles, MappingProfile } from '../../pads/mapping-profiles';
 import { serializePadMap, deserializePadMap } from '../../pads/pad-map-store';
 import type { PadMap } from '../../pads/pad-types';
 
@@ -9,9 +9,9 @@ const MAP2: PadMap = { notes: new Map([[38, { piece: 'snare', zone: 'rim' }]]), 
 function seed(...names: string[]): MappingProfile[] {
   let list: MappingProfile[] = [];
   names.forEach((n, i) => {
-    const r = addProfile(list, n, i === 0 ? MAP : MAP2, 100 + i);
+    const r = mappingProfiles.add(list, n, i === 0 ? MAP : MAP2, 100 + i);
     if ('error' in r) throw new Error(r.error);
-    list = r.profiles;
+    list = r.list;
   });
   return list;
 }
@@ -192,7 +192,7 @@ describe('MappingProfilesPanel', () => {
       fr.onload = () => res(String(fr.result));
       fr.readAsText(blob!);
     });
-    expect(JSON.parse(text)).toEqual(exportProfile(profiles[0]));
+    expect(JSON.parse(text)).toEqual(mappingProfiles.toFile(profiles[0]));
   });
 
   function importFile(container: HTMLElement, text: string): Promise<unknown> {
@@ -205,7 +205,7 @@ describe('MappingProfilesPanel', () => {
   it('import adds a valid profile and selects it (renaming on collision)', async () => {
     const profiles = seed('Mine');
     const { container, onChange } = setup(profiles);
-    await importFile(container, JSON.stringify(exportProfile(profiles[0])));
+    await importFile(container, JSON.stringify(mappingProfiles.toFile(profiles[0])));
     const list: MappingProfile[] = onChange.mock.calls[0][0];
     expect(list.map((p) => p.name)).toEqual(['Mine', 'Mine (2)']);
     expect(q<HTMLSelectElement>(container, 'select.profile-select').value).toBe(list[1].id);
@@ -214,7 +214,7 @@ describe('MappingProfilesPanel', () => {
   it('import of a long colliding name keeps the counter inside the length limit', async () => {
     const profiles = seed('M'.repeat(59));
     const { container, onChange } = setup(profiles);
-    await importFile(container, JSON.stringify(exportProfile(profiles[0])));
+    await importFile(container, JSON.stringify(mappingProfiles.toFile(profiles[0])));
     expect(onChange).toHaveBeenCalled();
     const list: MappingProfile[] = onChange.mock.calls[0][0];
     expect(list).toHaveLength(2);

@@ -5,7 +5,7 @@ import { MappingEditor } from '../mapping-editor';
 import { GM_DRUM_MAP } from '../../drums/drum-map';
 import { DEFAULT_LOOK, parseKitLook, type KitLook, type LayoutPiece } from '../../scene/kit-look';
 import { BUILT_IN_PRESETS } from '../../scene/kit-look-presets';
-import { LOOK_EXPORT_FORMAT, type UserLookPreset } from '../../looks/look-presets-store';
+import type { UserLookPreset } from '../../looks/look-presets-store';
 import { LookHistory } from '../customizer/look-history';
 
 class FakeScene implements CustomizerScene {
@@ -436,14 +436,14 @@ describe('presets', () => {
       r.onload = () => resolve(String(r.result));
       r.readAsText(blob as unknown as Blob);
     });
-    expect(JSON.parse(text)).toMatchObject({ format: LOOK_EXPORT_FORMAT, version: 1, name: 'Out' });
+    expect(JSON.parse(text)).toMatchObject({ format: 'drumcompanion-look', version: 1, name: 'Out' });
   });
   it('imports a look file, applies it and keeps names unique', async () => {
     click('.kc-save-new');
     typeName('Imported');
     click('.kc-name-ok');
     const file = q<HTMLInputElement>('.kc-import-file');
-    const text = JSON.stringify({ format: LOOK_EXPORT_FORMAT, version: 1, name: 'imported', look: { hardware: 'gold' } });
+    const text = JSON.stringify({ format: 'drumcompanion-look', version: 1, name: 'imported', look: { hardware: 'gold' } });
     Object.defineProperty(file, 'files', { value: [{ text: async () => text }] });
     file.dispatchEvent(new Event('change'));
     await new Promise((r) => setTimeout(r, 0));
@@ -456,7 +456,7 @@ describe('presets', () => {
     typeName(long);
     click('.kc-name-ok');
     const file = q<HTMLInputElement>('.kc-import-file');
-    Object.defineProperty(file, 'files', { value: [{ text: async () => JSON.stringify({ format: LOOK_EXPORT_FORMAT, version: 1, name: long, look: {} }) }] });
+    Object.defineProperty(file, 'files', { value: [{ text: async () => JSON.stringify({ format: 'drumcompanion-look', version: 1, name: long, look: {} }) }] });
     file.dispatchEvent(new Event('change'));
     await new Promise((r) => setTimeout(r, 0));
     expect(root.querySelector('.kc-error')).toBeNull();

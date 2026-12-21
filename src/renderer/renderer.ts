@@ -19,7 +19,7 @@ import { SettingsPanel } from './ui/settings-panel';
 import { PadSetupOverlay } from './ui/pad-setup-overlay';
 import { DEFAULT_SOUND_SETTINGS, SoundSettings, SoundSettingsValues, parseSoundSettings } from './ui/sound-settings';
 import { MappingProfilesPanel } from './ui/mapping-profiles-panel';
-import { MappingProfile, assessStoredProfiles, serializeProfiles } from './pads/mapping-profiles';
+import { mappingProfiles } from './pads/mapping-profiles';
 import { DRUM_PIECES, deserializeMap, getPresetMap } from './drums/drum-map';
 import type { DrumPieceId } from './drums/drum-types';
 import {
@@ -36,9 +36,9 @@ import { TipsButton } from './ui/tips-button';
 import { KitCustomizer } from './ui/kit-customizer';
 import type { KitLook } from './scene/kit-look';
 import { assessStoredLook } from './looks/stored-look';
-import { LatencyMeter } from './audio/latency';
-import { LatencyChip } from './ui/latency-chip';
-import { assessStoredPresets, serializePresets, type UserLookPreset } from './looks/look-presets-store';
+import { LatencyReadout } from './ui/latency-readout';
+import { lookPresets } from './looks/look-presets-store';
+import { type StoredRead, debounced, load, read, save, saverWithBackup } from './storage/settings-store';
 
 const KEYBOARD_MAP: Record<string, DrumPieceId> = {
 	a: 'kick',
@@ -52,7 +52,6 @@ const KEYBOARD_MAP: Record<string, DrumPieceId> = {
 };
 
 const DEFAULT_VELOCITY = 96;
-const SAVE_DEBOUNCE_MS = 300;
 
 const app = document.getElementById('app');
 const kitContainer = document.getElementById('kit-container');
@@ -79,18 +78,7 @@ const webAudio = new WebAudioEngine();
 const nativeAudio = window.nativeAudio ? new NativeAudioEngine(createIpcBridge(window.nativeAudio)) : null;
 let nativeStatus: NativeStatus = 'missing';
 
-// Live pad-to-sound latency readout in the header toolbar (next to the device status).
-const latencyMeter = new LatencyMeter();
-const latencyChip = new LatencyChip(toolbar);
-let latencyFrame = 0;
-const recordLatency = (midiTimestamp: number): void => {
-	latencyMeter.record(performance.now() - midiTimestamp, engines.audio.outputLatencyMs());
-	if (latencyFrame) return;
-	latencyFrame = requestAnimationFrame(() => {
-		latencyFrame = 0;
-		latencyChip.show(latencyMeter.estimate());
-	});
-};
+const latency = new LatencyReadout(toolbar);
 const scene = new StageScene(kitContainer);
 new TipsButton(kitFrame, 'Mapping tips', [
 	'Your kit connects by itself when it is plugged in.',
@@ -118,7 +106,6 @@ let mappingEditor: MappingEditor | null = null;
 let profilesPanel: MappingProfilesPanel | null = null;
 let selectedDeviceId: string | null = null;
 let devicesCache: { id: string; name: string }[] = [];
-let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
 const setOverlayVisible = (visible: boolean): void => {
 	deviceOverlay.classList.toggle('visible', visible);
@@ -131,7 +118,10 @@ const setStatus = (label: string, state: 'idle' | 'ok' | 'warn' | 'error', note:
 	statusNote.title = note;
 };
 
-const setConnected = (connected: boolean): void => {
+/** Shows the device state: the toolbar chip, the "connect a device" overlay and the pad setup's warning. */
+const showDevice = (connected: boolean, label: string, state: 'ok' | 'warn' | 'error', note: string): void => {
+	setStatus(label, state, note);
+	setOverlayVisible(!connected);
 	setupOverlay.setDisconnected(!connected);
 };
 
@@ -139,31 +129,6 @@ const updateLastHit = (hit: PadHit, velocity: number): void => {
 	const name = pieceNameById.get(hit.piece) ?? hit.piece;
 	const zone = hit.zone === 'head' ? '' : ` ${hit.zone}`;
 	lastHit.textContent = `${name}${zone} (velocity ${velocity})`;
-};
-
-const save = async (key: string, value: unknown): Promise<void> => {
-	try {
-		await window.electronAPI.saveSettings(key, value);
-	} catch {
-		// Ignore persistence errors in the renderer
-	}
-};
-
-/** Like `load`, but tells a failed read apart from a missing value. */
-const readStrict = async (key: string): Promise<{ failed: boolean; value?: unknown }> => {
-	try {
-		return { failed: false, value: await window.electronAPI.loadSettings(key) };
-	} catch {
-		return { failed: true };
-	}
-};
-
-const load = async (key: string): Promise<unknown> => {
-	try {
-		return await window.electronAPI.loadSettings(key);
-	} catch {
-		return null;
-	}
 };
 
 // --- Pad map ---
@@ -192,18 +157,7 @@ const loadPadMap = async (): Promise<PadMap | null> => {
 
 // --- Sound settings ---
 
-const saveSoundSettingsSoon = (): void => {
-	if (saveTimer) clearTimeout(saveTimer);
-	saveTimer = setTimeout(() => {
-		saveTimer = null;
-		void save('soundSettings', soundValues);
-	}, SAVE_DEBOUNCE_MS);
-};
-
-const resetLatency = (): void => {
-	latencyMeter.reset();
-	latencyChip.show(null);
-};
+const soundSaver = debounced<SoundSettingsValues>((values) => void save('soundSettings', values));
 
 const engines = new EngineController({
 	web: webAudio,
@@ -213,9 +167,9 @@ const engines = new EngineController({
 	values: () => soundValues,
 	updateValues: (patch) => {
 		soundValues = { ...soundValues, ...patch };
-		saveSoundSettingsSoon();
+		soundSaver.save(soundValues);
 	},
-	resetLatency,
+	resetLatency: () => latency.reset(),
 });
 
 const setupSound = async (): Promise<void> => {
@@ -243,7 +197,7 @@ const setupSound = async (): Promise<void> => {
 		// The audio engine itself is switched through onEngineSelect.
 		soundValues = values;
 		engines.applyVolumes();
-		saveSoundSettingsSoon();
+		soundSaver.save(soundValues);
 		if (deviceChanged) void engines.setOutputDevice(values.outputDeviceId);
 		if (kitChanged && values.kitId) void engines.changeKit(values.kitId);
 	});
@@ -255,60 +209,32 @@ const setupSound = async (): Promise<void> => {
 
 // --- Kit look ---
 
-let lookSaveTimer: ReturnType<typeof setTimeout> | null = null;
-let pendingLook: KitLook | null = null;
-/** False when the stored look could not be read: never overwrite it this session. */
-let lookCanSave = true;
-/** The raw stored look when it needed fallbacks; written once before the first save. */
-let lookBackup: unknown = undefined;
+/** Shows the saved look and builds the Customize drawer, which saves its changes. */
+const setupLook = (storedLook: StoredRead, storedPresets: StoredRead): KitCustomizer => {
+	// A missing or malformed look falls back field by field to the default (parseKitLook never throws).
+	const { look, canSave, backup } = assessStoredLook(storedLook);
+	scene.applyLook(look);
 
-const flushLook = (): void => {
-	if (lookSaveTimer) clearTimeout(lookSaveTimer);
-	lookSaveTimer = null;
-	const look = pendingLook;
-	pendingLook = null;
-	if (!look || !lookCanSave) return;
-	if (lookBackup !== undefined) {
-		void save('kitLookBackup', lookBackup);
-		lookBackup = undefined;
-	}
-	void save('kitLook', look);
-};
-
-const saveLookSoon = (look: KitLook): void => {
-	if (!lookCanSave) return;
-	pendingLook = look;
-	if (lookSaveTimer) clearTimeout(lookSaveTimer);
-	lookSaveTimer = setTimeout(flushLook, SAVE_DEBOUNCE_MS);
-};
-
-window.addEventListener('beforeunload', flushLook);
-
-const setupCustomizer = (
-	look: KitLook,
-	storedPresets: { failed: boolean; value?: unknown },
-): KitCustomizer => {
-	const assessed = assessStoredPresets(storedPresets);
-	let pendingBackup: unknown = assessed.backup;
+	const presets = lookPresets.assess(storedPresets);
 	const customizer = new KitCustomizer({
 		root: settingsRoot,
 		toggleHost: toolbar,
 		canvasHost: kitContainer,
 		scene,
 		look,
-		presets: assessed.presets,
+		presets: presets.list,
 	});
-	customizer.onLookChange(saveLookSoon);
-	customizer.onPresetsChange((list: UserLookPreset[]) => {
-		// Keep what was on disk before the first overwrite (once per session).
-		if (pendingBackup !== undefined) {
-			void save('kitLookPresetsBackup', pendingBackup);
-			pendingBackup = undefined;
-		}
-		void save('kitLookPresets', serializePresets(list));
-	});
-	if (assessed.status === 'load-failed') customizer.setPresetsLocked('Saved looks could not be loaded.');
-	else if (assessed.status === 'partial') customizer.setPresetsNotice('Some saved looks could not be read; a backup was kept.');
+	if (canSave) {
+		const saver = debounced<KitLook>(saverWithBackup('kitLook', backup));
+		customizer.onLookChange((l) => saver.save(l));
+		window.addEventListener('beforeunload', () => saver.flush());
+	} else {
+		console.warn('DrumCompanion: the saved kit look could not be read; look changes will not be saved this session.');
+	}
+	const savePresets = saverWithBackup('kitLookPresets', presets.backup);
+	customizer.onPresetsChange((list) => savePresets(lookPresets.serialize(list)));
+	if (presets.status === 'load-failed') customizer.setPresetsLocked('Saved looks could not be loaded.');
+	else if (presets.status === 'partial') customizer.setPresetsNotice('Some saved looks could not be read; a backup was kept.');
 	return customizer;
 };
 
@@ -322,7 +248,7 @@ const playHit = (hit: PadHit, velocity: number): void => {
 
 const openSetup = (): void => {
 	setupOverlay.open();
-	setConnected(selectedDeviceId !== null);
+	setupOverlay.setDisconnected(selectedDeviceId === null);
 };
 
 // --- Devices ---
@@ -342,9 +268,7 @@ const updateDevices = (): void => {
 	}
 
 	if (!selectedDeviceId) {
-		setStatus('No device', 'warn', 'Connect a MIDI device to begin.');
-		setOverlayVisible(true);
-		setConnected(false);
+		showDevice(false, 'No device', 'warn', 'Connect a MIDI device to begin.');
 	}
 };
 
@@ -353,15 +277,11 @@ const selectDevice = (deviceId: string): void => {
 		midiManager.selectDevice(deviceId);
 		selectedDeviceId = deviceId;
 		const deviceName = devicesCache.find((device) => device.id === deviceId)?.name ?? 'MIDI device';
-		setStatus('Connected', 'ok', `Listening to ${deviceName}.`);
-		setOverlayVisible(false);
-		setConnected(true);
+		showDevice(true, 'Connected', 'ok', `Listening to ${deviceName}.`);
 	} catch (error) {
 		selectedDeviceId = null;
 		const message = error instanceof Error ? error.message : 'Unable to select device.';
-		setStatus('Device error', 'error', message);
-		setOverlayVisible(true);
-		setConnected(false);
+		showDevice(false, 'Device error', 'error', message);
 	}
 };
 
@@ -384,9 +304,7 @@ const setupMidi = async (): Promise<void> => {
 		await midiManager.initialize();
 	} catch (error) {
 		const message = error instanceof Error ? error.message : 'MIDI access denied.';
-		setStatus('MIDI blocked', 'error', message);
-		setOverlayVisible(true);
-		setConnected(false);
+		showDevice(false, 'MIDI blocked', 'error', message);
 		return;
 	}
 
@@ -403,7 +321,7 @@ const setupMidi = async (): Promise<void> => {
 		const hit = resolveHit(padMap, event.note, hihat, soundValues.hihatThreshold);
 		if (hit) {
 			playHit(hit, event.velocity);
-			recordLatency(event.timestamp);
+			latency.record(event.timestamp, engines.audio.outputLatencyMs());
 		}
 		mappingEditor?.handleMidiNote(event.note);
 	});
@@ -422,24 +340,20 @@ const setupMidi = async (): Promise<void> => {
 // --- Startup ---
 
 const init = async (): Promise<void> => {
-	scene.render();
 	attachKeyboardFallback();
 
 	const [storedPadMap, storedSound, storedProfiles, storedActiveProfile, storedLook, storedLookPresets] = await Promise.all([
 		loadPadMap(),
 		load('soundSettings'),
-		readStrict('mappingProfiles'),
+		read('mappingProfiles'),
 		load('activeMappingProfile'),
-		readStrict('kitLook'),
-		readStrict('kitLookPresets'),
+		read('kitLook'),
+		read('kitLookPresets'),
 	]);
 	// A missing or malformed look falls back field by field to the default (parseKitLook never throws).
-	const assessedLook = assessStoredLook(storedLook);
-	const look = assessedLook.look;
-	lookCanSave = assessedLook.canSave;
-	lookBackup = assessedLook.backup;
-	if (!lookCanSave) console.warn('DrumCompanion: the saved kit look could not be read; look changes will not be saved this session.');
-	scene.applyLook(look);
+	const customizer = setupLook(storedLook, storedLookPresets);
+	// Started with the saved look, so the default one is never painted first.
+	scene.render();
 	soundValues = parseSoundSettings(storedSound);
 	if (storedPadMap) setPadMap(storedPadMap, false);
 
@@ -450,33 +364,24 @@ const init = async (): Promise<void> => {
 		profilesPanel?.setModified(true);
 	});
 
-	const assessed = assessStoredProfiles(storedProfiles);
-	const profiles = assessed.profiles;
-	let pendingBackup: unknown = assessed.backup;
-	const activeProfile = profiles.find((p) => p.id === storedActiveProfile);
-	profilesPanel = new MappingProfilesPanel(profilesContainer, profiles, () => padMap);
+	const profiles = mappingProfiles.assess(storedProfiles);
+	const activeProfile = profiles.list.find((p) => p.id === storedActiveProfile);
+	profilesPanel = new MappingProfilesPanel(profilesContainer, profiles.list, () => padMap);
 	profilesPanel.setActive(activeProfile?.id ?? null);
-	profilesPanel.onChange((list: MappingProfile[]) => {
-		// Keep what was on disk before the first overwrite (once per session).
-		if (pendingBackup !== undefined) {
-			void save('mappingProfilesBackup', pendingBackup);
-			pendingBackup = undefined;
-		}
-		void save('mappingProfiles', serializeProfiles(list));
-	});
+	const saveProfiles = saverWithBackup('mappingProfiles', profiles.backup);
+	profilesPanel.onChange((list) => saveProfiles(mappingProfiles.serialize(list)));
 	profilesPanel.onActiveChange((id) => void save('activeMappingProfile', id));
 	profilesPanel.onLoad((map) => {
 		setPadMap(map, true);
 		mappingEditor?.setMap(drumMapFromPadMap(map));
 	});
 	profilesPanel.render();
-	if (assessed.status === 'load-failed') profilesPanel.setLocked('Profiles could not be loaded');
-	else if (assessed.status === 'partial') profilesPanel.setNotice('Some saved profiles could not be read; a backup was kept.');
+	if (profiles.status === 'load-failed') profilesPanel.setLocked('Profiles could not be loaded');
+	else if (profiles.status === 'partial') profilesPanel.setNotice('Some saved profiles could not be read; a backup was kept.');
 	// The stored map may have been edited after the profile was last loaded or saved.
 	if (activeProfile && JSON.stringify(activeProfile.padMap) !== JSON.stringify(serializePadMap(padMap))) {
 		profilesPanel.setModified(true);
 	}
-	const customizer = setupCustomizer(look, storedLookPresets);
 	const settings = new SettingsPanel(settingsRoot, deviceSelector, soundContainer, mappingEditor, profilesContainer, toolbar);
 	customizer.onOpen(() => settings.close());
 	settings.onOpen(() => customizer.close());
@@ -487,9 +392,10 @@ const init = async (): Promise<void> => {
 		profilesPanel?.setModified(true);
 	});
 
-	await setupMidi();
-	if (!storedPadMap) openSetup();
-	await setupSound();
+	const midiReady = setupMidi().then(() => {
+		if (!storedPadMap) openSetup();
+	});
+	await Promise.all([midiReady, setupSound()]);
 };
 
 void init();

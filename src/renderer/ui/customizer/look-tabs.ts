@@ -28,6 +28,7 @@ import {
 } from '../../scene/kit-look';
 import { colorField, section, segmented, slider, textField, toggle, type Ctx } from './controls';
 import { button, el } from '../dom';
+import { sameJson } from '../../../shared/parse';
 
 export const PIECE_NAMES: Record<LayoutPiece, string> = {
   kick: 'Kick',
@@ -51,11 +52,9 @@ const FLOOR_NAMES: Record<FloorType, string> = { wood: 'Wood', dark: 'Dark', con
 
 // ------------------------------------------------------------------ per-drum overrides
 
-const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
-
 /** True when the drum's override differs from the default one (the default kick already has painted hoops). */
 export function hasCustomShell(look: KitLook, drum: ShellDrum): boolean {
-  return !sameJson(look.shellOverrides[drum], DEFAULT_LOOK.shellOverrides[drum]);
+  return !sameJson(look.shellOverrides[drum] ?? {}, DEFAULT_LOOK.shellOverrides[drum] ?? {});
 }
 
 /** On: the drum gets its own full shell, starting from what it shows now. Off: back to the default override. */
