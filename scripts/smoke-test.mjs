@@ -3,9 +3,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const [exe, screenshot] = process.argv.slice(2);
+const [exe, screenshot, ...extraFlags] = process.argv.slice(2);
 if (!exe) {
-  console.error('usage: node scripts/smoke-test.mjs <packaged app executable> [screenshot.png]');
+  console.error('usage: node scripts/smoke-test.mjs <packaged app executable> [screenshot.png] [extra app flags]');
   process.exit(1);
 }
 
@@ -18,6 +18,7 @@ const flags = [
   `--user-data-dir=${profile}`,
   '--disable-backgrounding-occluded-windows',
   '--disable-features=CalculateNativeWinOcclusion',
+  ...extraFlags,
 ];
 const app = spawn(exe, flags, {
   env: { ...process.env, APPDATA: profile },

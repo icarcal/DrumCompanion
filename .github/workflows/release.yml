@@ -170,12 +170,12 @@ jobs:
         with:
           name: release-mac
           path: release
-      - name: Start the packaged Intel app
+      - name: Start the packaged Intel app (software 3D, this machine has no GPU)
         run: |
           mkdir smoke
           ditto -x -k release/DrumCompanion-darwin-x64-*.zip "$RUNNER_TEMP/app"
           codesign --verify --deep --strict "$RUNNER_TEMP/app/DrumCompanion.app"
-          node scripts/smoke-test.mjs "$RUNNER_TEMP/app/DrumCompanion.app/Contents/MacOS/DrumCompanion" smoke/x64.png
+          node scripts/smoke-test.mjs "$RUNNER_TEMP/app/DrumCompanion.app/Contents/MacOS/DrumCompanion" smoke/x64.png --use-angle=swiftshader --enable-unsafe-swiftshader
       - uses: actions/upload-artifact@v7
         if: always()
         with:
