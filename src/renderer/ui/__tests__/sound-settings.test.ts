@@ -311,7 +311,7 @@ describe('SoundSettings audio engine control', () => {
 
   it('disables the native options when the engine is not built', () => {
     const { container, button, settings, onSelect } = setupEngine();
-    settings.setNativeAvailable(false);
+    settings.setNativeStatus('missing');
     expect(isDisabled(button('low'))).toBe(true);
     expect(isDisabled(button('ultra'))).toBe(true);
     expect(isDisabled(button('standard'))).toBe(false);
@@ -320,7 +320,7 @@ describe('SoundSettings audio engine control', () => {
     expect(missing.textContent).toBe('Native engine not built (npm run build:engine)');
     button('low').click();
     expect(onSelect).not.toHaveBeenCalled();
-    settings.setNativeAvailable(true);
+    settings.setNativeStatus('ready');
     expect(isDisabled(button('low'))).toBe(false);
     expect(missing.hidden).toBe(true);
   });
@@ -362,7 +362,7 @@ describe('SoundSettings audio engine control', () => {
 
   it('off Windows says the native modes are Windows-only', () => {
     const { container, button, settings } = setupEngine();
-    settings.setNativeAvailable(false, 'unsupported');
+    settings.setNativeStatus('unsupported');
     expect(isDisabled(button('low'))).toBe(true);
     expect(container.querySelector<HTMLElement>('.engine-missing')!.textContent).toBe('Low latency modes are Windows-only');
   });
@@ -379,7 +379,7 @@ describe('SoundSettings audio engine control', () => {
     expect(button('ultra').tabIndex).toBe(0);
     button('ultra').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     expect(onSelect).toHaveBeenLastCalledWith('standard'); // wraps
-    settings.setNativeAvailable(false);
+    settings.setNativeStatus('missing');
     button('standard').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
     expect(onSelect).toHaveBeenLastCalledWith('standard'); // skips disabled native options
   });

@@ -9,7 +9,7 @@ import './styles/mapping-profiles.css';
 import './styles/kit-customizer.css';
 
 import { MIDIManager } from './midi/midi-manager';
-import { AudioEngine, WebAudioEngine } from './audio/audio-engine';
+import { WebAudioEngine } from './audio/audio-engine';
 import { NativeAudioEngine, createIpcBridge } from './audio/native-audio-engine';
 import { EngineController } from './audio/engine-controller';
 import { StageScene } from './scene/stage-scene';
@@ -31,7 +31,7 @@ import {
 } from './pads/pad-map-store';
 import { hihatOpenness, initialHihatState, resolveHit } from './pads/resolve-hit';
 import type { HihatState, PadHit, PadMap } from './pads/pad-types';
-import type { KitInfo } from '../main/kit-protocol';
+import type { KitInfo, NativeStatus } from '../shared/ipc';
 import { TipsButton } from './ui/tips-button';
 import { KitCustomizer } from './ui/kit-customizer';
 import type { KitLook } from './scene/kit-look';
@@ -76,10 +76,8 @@ const midiManager = new MIDIManager();
 // Ultra low are the native sidecar in WASAPI shared / exclusive mode. The controller owns the
 // active engine (engines.audio); see engine-controller.ts.
 const webAudio = new WebAudioEngine();
-const nativeAudio = window.nativeAudio
-	? new NativeAudioEngine(createIpcBridge(window.nativeAudio), undefined, window.nativeAudio.platform ?? 'win32')
-	: null;
-let nativeStatus: 'ready' | 'missing' | 'unsupported' = 'missing';
+const nativeAudio = window.nativeAudio ? new NativeAudioEngine(createIpcBridge(window.nativeAudio)) : null;
+let nativeStatus: NativeStatus = 'missing';
 
 // Live pad-to-sound latency readout in the header toolbar (next to the device status).
 const latencyMeter = new LatencyMeter();
@@ -194,12 +192,6 @@ const loadPadMap = async (): Promise<PadMap | null> => {
 
 // --- Sound settings ---
 
-const applyVolumes = (values: SoundSettingsValues): void => {
-	const audio: AudioEngine = engines.audio;
-	audio.setMasterVolume(values.master);
-	for (const { id } of DRUM_PIECES) audio.setPieceVolume(id, values.pieces[id] ?? 1);
-};
-
 const saveSoundSettingsSoon = (): void => {
 	if (saveTimer) clearTimeout(saveTimer);
 	saveTimer = setTimeout(() => {
@@ -223,7 +215,6 @@ const engines = new EngineController({
 		soundValues = { ...soundValues, ...patch };
 		saveSoundSettingsSoon();
 	},
-	applyVolumes: () => applyVolumes(soundValues),
 	resetLatency,
 });
 
@@ -239,11 +230,10 @@ const setupSound = async (): Promise<void> => {
 	const initialKit = kits.find((k) => k.id === soundValues.kitId) ?? kits[0];
 	if (initialKit) soundValues.kitId = initialKit.id;
 
-	if (nativeAudio && !nativeAudio.supported()) nativeStatus = 'unsupported';
-	else nativeStatus = nativeAudio && (await nativeAudio.available()) ? 'ready' : 'missing';
+	if (nativeAudio) nativeStatus = await nativeAudio.status();
 	soundSettings = new SoundSettings(soundContainer, kits, soundValues, () => engines.audio.listOutputDevices());
 	soundSettings.render();
-	soundSettings.setNativeAvailable(nativeStatus === 'ready', nativeStatus === 'unsupported' ? 'unsupported' : 'missing');
+	soundSettings.setNativeStatus(nativeStatus);
 	soundSettings.setError(listError);
 	soundSettings.onRunSetup(() => openSetup());
 	soundSettings.onEngineSelect((mode) => void engines.switchEngine(mode));
@@ -252,7 +242,7 @@ const setupSound = async (): Promise<void> => {
 		const deviceChanged = values.outputDeviceId !== soundValues.outputDeviceId;
 		// The audio engine itself is switched through onEngineSelect.
 		soundValues = values;
-		applyVolumes(values);
+		engines.applyVolumes();
 		saveSoundSettingsSoon();
 		if (deviceChanged) void engines.setOutputDevice(values.outputDeviceId);
 		if (kitChanged && values.kitId) void engines.changeKit(values.kitId);

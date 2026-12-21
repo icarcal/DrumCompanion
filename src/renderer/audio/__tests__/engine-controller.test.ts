@@ -69,7 +69,6 @@ function setup(opts: { values?: Partial<SoundSettingsValues>; native?: boolean; 
     setCredits: jest.fn(),
     setLoading: jest.fn(),
   };
-  const applyVolumes = jest.fn((_e: AudioEngine) => {});
   const resetLatency = jest.fn();
   const controller = new EngineController({
     web: web as unknown as WebEngineLike,
@@ -81,7 +80,6 @@ function setup(opts: { values?: Partial<SoundSettingsValues>; native?: boolean; 
       values = { ...values, ...patch };
       saved.push(values);
     },
-    applyVolumes,
     resetLatency,
   });
   return {
@@ -90,7 +88,6 @@ function setup(opts: { values?: Partial<SoundSettingsValues>; native?: boolean; 
     native,
     ui,
     saved,
-    applyVolumes,
     resetLatency,
     values: () => values,
     setValues: (patch: Partial<SoundSettingsValues>) => {
@@ -110,7 +107,8 @@ describe('EngineController', () => {
     expect(t.web.acquire).toHaveBeenCalled();
     expect(t.web.release).not.toHaveBeenCalled();
     expect(t.web.setOutputDevice).toHaveBeenCalledWith('chromium-usb');
-    expect(t.applyVolumes).toHaveBeenCalledWith(t.web);
+    expect(t.web.setMasterVolume).toHaveBeenLastCalledWith(DEFAULT_SOUND_SETTINGS.master);
+    expect(t.web.setPieceVolume).toHaveBeenCalledWith('snare', 1);
     expect(t.web.loadKit).toHaveBeenCalledWith('kit-a', expect.any(Function));
     expect(t.ui.setLoading).toHaveBeenLastCalledWith(null);
     expect(t.ui.setCredits).toHaveBeenLastCalledWith('credits kit-a');
@@ -133,7 +131,7 @@ describe('EngineController', () => {
     expect(t.saved.at(-1)!.outputDeviceId).toBe('Speakers (HECATE G1500 BAR)');
     expect(t.ui.setOutputDeviceId).toHaveBeenLastCalledWith('Speakers (HECATE G1500 BAR)');
     expect(t.native.loadKit).toHaveBeenCalledWith('kit-a', expect.any(Function));
-    expect(t.applyVolumes).toHaveBeenLastCalledWith(t.native);
+    expect(t.native.setMasterVolume).toHaveBeenLastCalledWith(DEFAULT_SOUND_SETTINGS.master);
     expect(t.controller.audio).toBe(t.native);
     expect(t.controller.activeMode).toBe('low');
     expect(t.resetLatency).toHaveBeenCalled();

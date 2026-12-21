@@ -3,6 +3,7 @@
  * and `parseKitLook`, which validates and clamps stored or imported looks field by field.
  * Pure: no three.js, so it can be unit tested and shared with the UI.
  */
+import { isObj, num } from '../../shared/parse';
 
 export const SHELL_FINISHES = ['sparkle', 'gloss', 'satin', 'wood', 'pearl'] as const;
 export type ShellFinish = (typeof SHELL_FINISHES)[number];
@@ -107,7 +108,6 @@ export const LOGO_TITLE_MAX = 24;
 export const LOGO_SUBTITLE_MAX = 32;
 
 type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 const restLayout = (): PieceLayout => ({ visible: true, x: 0, y: 0, z: 0, scale: 1, rotY: 0 });
 
@@ -168,11 +168,6 @@ function color(v: unknown, fallback: string): string {
 
 function oneOf<T extends string>(v: unknown, options: readonly T[], fallback: T): T {
   return options.includes(v as T) ? (v as T) : fallback;
-}
-
-function num(v: unknown, lim: { min: number; max: number }, fallback: number): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) return fallback;
-  return Math.min(lim.max, Math.max(lim.min, v));
 }
 
 const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback);

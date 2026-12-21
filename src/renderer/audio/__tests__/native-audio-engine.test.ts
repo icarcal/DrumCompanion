@@ -1,11 +1,10 @@
 import {
   NativeAudioEngine,
   NativeBridge,
-  NativeBridgeEvent,
   NativeEngineError,
-  NativeIpcApi,
   createIpcBridge,
 } from '../native-audio-engine';
+import type { NativeEvent, NativeIpcApi, NativeStatus } from '../../../shared/ipc';
 import { velocityToGain } from '../sampler';
 
 const SFZ = `
@@ -35,9 +34,9 @@ function makeFetch() {
 const OPENED = { mode: 'shared' as const, device: 'Speakers (A)', periodFrames: 480, periods: 2, sampleRate: 48000, bufferMs: 20 };
 
 function makeBridge() {
-  let listener: ((e: NativeBridgeEvent) => void) | null = null;
+  let listener: ((e: NativeEvent) => void) | null = null;
   const bridge = {
-    available: jest.fn(async () => true),
+    status: jest.fn(async (): Promise<NativeStatus> => 'ready'),
     devices: jest.fn(async () => [
       { index: 0, name: 'Speakers (A)', isDefault: true },
       { index: 1, name: 'Headphones (B)', isDefault: false },
@@ -49,14 +48,14 @@ function makeBridge() {
     stats: jest.fn(async () => ({ open: true, running: true, bufferMs: 10, periodFrames: 240, periods: 2, sampleRate: 48000 })),
     play: jest.fn(),
     master: jest.fn(),
-    onEvent: jest.fn((cb: (e: NativeBridgeEvent) => void) => {
+    onEvent: jest.fn((cb: (e: NativeEvent) => void) => {
       listener = cb;
       return () => {
         listener = null;
       };
     }),
   };
-  const emit = (e: NativeBridgeEvent) => listener?.(e);
+  const emit = (e: NativeEvent) => listener?.(e);
   return { bridge, emit };
 }
 
@@ -215,10 +214,13 @@ describe('NativeAudioEngine', () => {
     expect(bridge.devices).not.toHaveBeenCalled();
   });
 
-  it('reports whether native audio is supported on this platform', () => {
+  it('reports the engine status, and missing when asking fails', async () => {
     const { bridge } = makeBridge();
-    expect(new NativeAudioEngine(bridge as unknown as NativeBridge, makeFetch(), 'win32').supported()).toBe(true);
-    expect(new NativeAudioEngine(bridge as unknown as NativeBridge, makeFetch(), 'darwin').supported()).toBe(false);
+    const engine = new NativeAudioEngine(bridge as unknown as NativeBridge, makeFetch());
+    bridge.status.mockResolvedValueOnce('unsupported');
+    await expect(engine.status()).resolves.toBe('unsupported');
+    bridge.status.mockRejectedValueOnce(new Error('ipc'));
+    await expect(engine.status()).resolves.toBe('missing');
   });
 
   it('lists the native devices by name and reopens the same mode on a device change', async () => {
@@ -399,7 +401,7 @@ describe('NativeAudioEngine', () => {
 describe('createIpcBridge', () => {
   it('unwraps ok results and turns failures into NativeEngineError with a failure kind', async () => {
     const api = {
-      available: jest.fn(async () => true),
+      status: jest.fn(async (): Promise<NativeStatus> => 'ready'),
       devices: jest.fn(async () => ({ ok: true, value: [] })),
       open: jest.fn(async () => ({ ok: false, code: 'failed', error: 'open exclusive failed: busy' })),
       load: jest.fn(async () => ({ ok: false, code: 'missing', error: 'not built' })),

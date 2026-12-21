@@ -1,8 +1,10 @@
 import type { LoadProgress, OutputDevice } from '../audio/audio-engine';
 import { DRUM_PIECES } from '../drums/drum-map';
 import type { DrumPieceId } from '../drums/drum-types';
-import type { KitInfo } from '../../main/kit-protocol';
-import { AUDIO_ENGINE_LABELS, AUDIO_ENGINE_MODES, AudioEngineMode, isAudioEngineMode } from '../audio/engine-switch';
+import type { KitInfo, NativeStatus } from '../../shared/ipc';
+import { isObj, num } from '../../shared/parse';
+import { button, el, option } from './dom';
+import { AUDIO_ENGINE_LABELS, AUDIO_ENGINE_MODES, AudioEngineMode, NATIVE_STATUS_TEXT, isAudioEngineMode } from '../audio/engine-switch';
 
 export interface SoundSettingsValues {
   kitId: string | null;
@@ -24,27 +26,24 @@ export const DEFAULT_SOUND_SETTINGS: SoundSettingsValues = {
   audioEngine: 'standard',
 };
 
-const clamp01 = (v: unknown, fallback: number): number =>
-  typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback;
+const VOLUME = { min: 0, max: 1 };
 
 /** Validates stored sound settings field by field; anything unreadable gets the default. */
 export function parseSoundSettings(data: unknown): SoundSettingsValues {
   const values: SoundSettingsValues = { ...DEFAULT_SOUND_SETTINGS, pieces: {} };
-  if (!data || typeof data !== 'object') return values;
-  const d = data as Record<string, unknown>;
+  if (!isObj(data)) return values;
+  const d = data;
   if (typeof d.kitId === 'string') values.kitId = d.kitId;
   if (typeof d.outputDeviceId === 'string' && d.outputDeviceId !== '' && d.outputDeviceId !== 'default') {
     values.outputDeviceId = d.outputDeviceId;
   }
   if (isAudioEngineMode(d.audioEngine)) values.audioEngine = d.audioEngine;
-  values.master = clamp01(d.master, values.master);
-  if (typeof d.hihatThreshold === 'number' && Number.isFinite(d.hihatThreshold)) {
-    values.hihatThreshold = Math.min(127, Math.max(0, Math.round(d.hihatThreshold)));
-  }
-  if (d.pieces && typeof d.pieces === 'object') {
-    const pieces = d.pieces as Record<string, unknown>;
+  values.master = num(d.master, VOLUME, values.master);
+  values.hihatThreshold = Math.round(num(d.hihatThreshold, { min: 0, max: 127 }, values.hihatThreshold));
+  if (isObj(d.pieces)) {
+    const { pieces } = d;
     for (const { id } of DRUM_PIECES) {
-      if (typeof pieces[id] === 'number') values.pieces[id] = clamp01(pieces[id], 1);
+      if (typeof pieces[id] === 'number') values.pieces[id] = num(pieces[id], VOLUME, 1);
     }
   }
   return values;
@@ -68,24 +67,23 @@ export class SoundSettings {
   private runSetupCb: (() => void) | null = null;
   private readonly loadingEl = SoundSettings.status('sound-loading');
   private readonly errorEl = SoundSettings.status('sound-error');
-  private readonly outputSelect = document.createElement('select');
+  private readonly outputSelect = el('select', 'output-select');
   private readonly outputMissingEl = SoundSettings.status('output-missing');
   private readonly onDeviceChange = (): void => void this.refreshDevices();
   private devices: OutputDevice[] = [];
   private readonly creditsEl = SoundSettings.status('sound-credits');
   private readonly engineButtons = new Map<AudioEngineMode, HTMLButtonElement>();
-  private readonly engineNoteEl = document.createElement('p');
-  private readonly engineWarningEl = document.createElement('p');
+  private readonly engineNoteEl = el('p', 'engine-note');
+  private readonly engineWarningEl = el('p', 'engine-warning', ULTRA_WARNING);
   private kitSelect: HTMLSelectElement | null = null;
   private readonly engineMissingEl = SoundSettings.status('engine-missing');
   private readonly engineReasonEl = SoundSettings.status('engine-reason');
   private engineSelectCb: ((mode: AudioEngineMode) => void) | null = null;
   /** The mode actually running (differs from values.audioEngine after a fallback). */
   private activeEngine: AudioEngineMode;
-  private nativeAvailable = true;
+  private nativeStatus: NativeStatus = 'ready';
   private engineBusy = false;
   private lockPickers = false;
-  private nativeMissingReason: 'missing' | 'unsupported' = 'missing';
   /** The device Ultra low has to itself, for the note. */
   private ultraDevice: string | null = null;
 
@@ -100,32 +98,23 @@ export class SoundSettings {
   }
 
   private static status(className: string): HTMLElement {
-    const el = document.createElement('div');
-    el.className = className;
-    el.hidden = true;
-    return el;
+    const status = el('div', className);
+    status.hidden = true;
+    return status;
   }
 
   render(): void {
-    const root = document.createElement('div');
-    root.className = 'sound-settings';
+    const root = el('div', 'sound-settings');
 
     if (this.kits.length === 0) {
-      const msg = document.createElement('p');
-      msg.className = 'sound-no-kits';
-      const code = document.createElement('code');
-      code.textContent = 'npm run fetch-kits';
-      msg.append('No kits found: run ', code);
+      const msg = el('p', 'sound-no-kits', 'No kits found: run ');
+      msg.appendChild(el('code', '', 'npm run fetch-kits'));
       root.appendChild(msg);
     } else {
-      const select = document.createElement('select');
-      select.className = 'kit-select';
+      const select = el('select', 'kit-select');
       this.kitSelect = select;
       for (const kit of this.kits) {
-        const option = document.createElement('option');
-        option.value = kit.id;
-        option.textContent = kit.name;
-        select.appendChild(option);
+        select.appendChild(option(kit.id, kit.name));
       }
       if (this.values.kitId && this.kits.some((k) => k.id === this.values.kitId)) select.value = this.values.kitId;
       select.addEventListener('change', () => {
@@ -138,16 +127,16 @@ export class SoundSettings {
 
     root.append(this.engineRow(), this.engineNoteEl, this.engineWarningEl, this.engineMissingEl, this.engineReasonEl);
 
-    this.outputSelect.className = 'output-select';
     this.outputSelect.addEventListener('change', () => {
       this.values.outputDeviceId = this.outputSelect.value === 'default' ? null : this.outputSelect.value;
       this.updateOutputSelect();
       this.emit();
     });
-    const hint = document.createElement('p');
-    hint.className = 'output-hint';
-    hint.textContent =
-      'Pick the device you listen on. Wired headphones or a fast output lower the delay; watch the Latency readout.';
+    const hint = el(
+      'p',
+      'output-hint',
+      'Pick the device you listen on. Wired headphones or a fast output lower the delay; watch the Latency readout.',
+    );
     this.outputMissingEl.textContent = 'Saved device not connected';
     root.append(this.row('Output device', this.outputSelect), hint, this.outputMissingEl);
     this.updateOutputSelect();
@@ -164,8 +153,7 @@ export class SoundSettings {
       ),
     );
 
-    const pieces = document.createElement('div');
-    pieces.className = 'piece-volumes';
+    const pieces = el('div', 'piece-volumes');
     for (const piece of DRUM_PIECES) {
       const input = this.slider('piece-volume', 0, 100, Math.round((this.values.pieces[piece.id] ?? 1) * 100), (v) => {
         this.values.pieces[piece.id] = v / 100;
@@ -184,12 +172,7 @@ export class SoundSettings {
       ),
     );
 
-    const setup = document.createElement('button');
-    setup.type = 'button';
-    setup.className = 'run-setup';
-    setup.textContent = 'Run pad setup again';
-    setup.addEventListener('click', () => this.runSetupCb?.());
-    root.appendChild(setup);
+    root.appendChild(button('run-setup', 'Run pad setup again', () => this.runSetupCb?.()));
 
     root.appendChild(this.creditsEl);
     this.container.replaceChildren(root);
@@ -197,12 +180,8 @@ export class SoundSettings {
 
   private engineRow(): HTMLElement {
     // A div, not a <label>: a label would forward clicks on its text to the first button.
-    const row = document.createElement('div');
-    row.className = 'sound-row engine-row';
-    const text = document.createElement('span');
-    text.textContent = 'Audio engine';
-    const seg = document.createElement('div');
-    seg.className = 'kc-seg engine-seg';
+    const row = el('div', 'sound-row engine-row');
+    const seg = el('div', 'kc-seg engine-seg');
     seg.setAttribute('role', 'radiogroup');
     seg.setAttribute('aria-label', 'Audio engine');
     const n = ++idSeq;
@@ -212,30 +191,21 @@ export class SoundSettings {
     seg.setAttribute('aria-describedby', `${this.engineNoteEl.id} ${this.engineWarningEl.id} ${this.engineReasonEl.id}`);
     this.engineButtons.clear();
     for (const mode of AUDIO_ENGINE_MODES) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'kc-seg-btn engine-btn';
-      button.dataset.mode = mode;
-      button.setAttribute('role', 'radio');
-      button.textContent = AUDIO_ENGINE_LABELS[mode];
-      button.title = ENGINE_NOTES[mode];
-      button.addEventListener('click', () => this.selectEngine(mode));
-      button.addEventListener('keydown', (e) => this.onEngineKey(e, mode));
-      this.engineButtons.set(mode, button);
-      seg.appendChild(button);
+      const b = button('kc-seg-btn engine-btn', AUDIO_ENGINE_LABELS[mode], () => this.selectEngine(mode), ENGINE_NOTES[mode]);
+      b.dataset.mode = mode;
+      b.setAttribute('role', 'radio');
+      b.addEventListener('keydown', (e) => this.onEngineKey(e, mode));
+      this.engineButtons.set(mode, b);
+      seg.appendChild(b);
     }
-    this.engineNoteEl.className = 'engine-note';
-    this.engineWarningEl.className = 'engine-warning';
-    this.engineWarningEl.textContent = ULTRA_WARNING;
-    this.engineMissingEl.textContent = 'Native engine not built (npm run build:engine)';
     this.engineReasonEl.setAttribute('aria-live', 'polite');
-    row.append(text, seg);
+    row.append(el('span', '', 'Audio engine'), seg);
     this.updateEngineControl();
     return row;
   }
 
   private isEngineDisabled(mode: AudioEngineMode): boolean {
-    return this.engineBusy || (mode !== 'standard' && !this.nativeAvailable);
+    return this.engineBusy || (mode !== 'standard' && this.nativeStatus !== 'ready');
   }
 
   private selectEngine(mode: AudioEngineMode): void {
@@ -278,20 +248,16 @@ export class SoundSettings {
       this.activeEngine === 'ultra' && this.ultraDevice
         ? `Ultra low has ${this.ultraDevice} to itself: other sound on it (YouTube, Spotify) is muted while this is on.`
         : ENGINE_NOTES[this.activeEngine];
-    this.engineMissingEl.textContent =
-      this.nativeMissingReason === 'unsupported'
-        ? 'Low latency modes are Windows-only'
-        : 'Native engine not built (npm run build:engine)';
     this.engineWarningEl.hidden = this.activeEngine === 'ultra';
-    this.engineMissingEl.hidden = this.nativeAvailable;
+    this.engineMissingEl.hidden = this.nativeStatus === 'ready';
+    this.engineMissingEl.textContent = this.nativeStatus === 'ready' ? '' : NATIVE_STATUS_TEXT[this.nativeStatus];
     if (this.kitSelect) this.kitSelect.disabled = this.engineBusy && this.lockPickers;
     this.outputSelect.disabled = this.engineBusy && this.lockPickers;
   }
 
-  /** Native options are disabled, with a note, when drum-engine.exe is not there. */
-  setNativeAvailable(available: boolean, reason: 'missing' | 'unsupported' = 'missing'): void {
-    this.nativeAvailable = available;
-    this.nativeMissingReason = reason;
+  /** Native options are disabled, with a note, unless the engine is ready. */
+  setNativeStatus(status: NativeStatus): void {
+    this.nativeStatus = status;
     this.updateEngineControl();
   }
 
@@ -334,12 +300,7 @@ export class SoundSettings {
   private updateOutputSelect(): void {
     const saved = this.values.outputDeviceId;
     const known = saved !== null && this.devices.some((d) => d.id === saved);
-    const options = [{ id: 'default', label: 'System default' }, ...this.devices].map((d) => {
-      const option = document.createElement('option');
-      option.value = d.id;
-      option.textContent = d.label;
-      return option;
-    });
+    const options = [{ id: 'default', label: 'System default' }, ...this.devices].map((d) => option(d.id, d.label));
     this.outputSelect.replaceChildren(...options);
     this.outputSelect.value = known ? saved : 'default';
     // Only claim "not connected" once the device list has loaded.
@@ -376,18 +337,14 @@ export class SoundSettings {
   }
 
   private row(label: string, control: HTMLElement): HTMLElement {
-    const row = document.createElement('label');
-    row.className = 'sound-row';
-    const text = document.createElement('span');
-    text.textContent = label;
-    row.append(text, control);
+    const row = el('label', 'sound-row');
+    row.append(el('span', '', label), control);
     return row;
   }
 
   private slider(className: string, min: number, max: number, value: number, apply: (v: number) => void): HTMLInputElement {
-    const input = document.createElement('input');
+    const input = el('input', className);
     input.type = 'range';
-    input.className = className;
     input.min = String(min);
     input.max = String(max);
     input.value = String(value);

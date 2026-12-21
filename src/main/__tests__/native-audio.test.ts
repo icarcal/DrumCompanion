@@ -6,13 +6,13 @@ import {
   LineSplitter,
   NativeAudioError,
   NativeAudioSidecar,
-  NativeEvent,
   SidecarChild,
   engineExePathFor,
   findDeviceIndex,
   formatGain,
   parseLine,
 } from '../native-audio';
+import type { NativeEvent } from '../../shared/ipc';
 
 describe('parseLine', () => {
   it('surfaces unsolicited device events', () => {
@@ -74,6 +74,7 @@ describe('engineExePathFor', () => {
       path.join('C:/app/resources', 'drum-engine.exe'),
     );
     expect(engineExePathFor(false, '/repo', '/res', 'linux')).toBeNull();
+    expect(new NativeAudioSidecar({ exePath: null }).status()).toBe('unsupported');
   });
 });
 
@@ -266,12 +267,10 @@ describe('NativeAudioSidecar', () => {
     await p;
     expect(sidecar.play(3, 0.5, -1, 7)).toBe(true);
     expect(sidecar.play(3, 40, 2, 7)).toBe(true);
-    expect(sidecar.choke(1, 30)).toBe(true);
     expect(sidecar.master(0.8)).toBe(true);
     expect(sidecar.play(1.5, 0, -1, 1)).toBe(false);
     expect(sidecar.play(1, NaN, -1, 1)).toBe(false);
-    expect(sidecar.choke(1, -5)).toBe(false);
-    expect(child().written.slice(1)).toEqual(['play 3 0.5 -1 7\n', 'play 3 16 2 7\n', 'choke 1 30\n', 'master 0.8\n']);
+    expect(child().written.slice(1)).toEqual(['play 3 0.5 -1 7\n', 'play 3 16 2 7\n', 'master 0.8\n']);
   });
 
   it('refuses a load path with a line break', async () => {
@@ -282,7 +281,7 @@ describe('NativeAudioSidecar', () => {
 
   it('reports a missing executable without spawning', async () => {
     const { sidecar, spawn } = setup(false);
-    expect(sidecar.available()).toBe(false);
+    expect(sidecar.status()).toBe('missing');
     await expect(sidecar.devices()).rejects.toMatchObject({ code: 'missing' });
     expect(spawn).not.toHaveBeenCalled();
   });

@@ -1,11 +1,14 @@
 /**
  * Owns the active audio engine and the switch between Standard (Web Audio) and the native modes.
- * Extracted from renderer.ts so the orchestration (release order, device carry-over, kit reload,
- * stale switches, fallback) is testable with fake engines and UI.
+ * Depends only on interfaces, so the release order, device carry-over, kit reload, stale switches
+ * and fallback are tested with fake engines and UI.
  */
 import type { AudioEngine, LoadProgress } from './audio-engine';
 import type { SoundSettingsValues } from '../ui/sound-settings';
-import { NativeEngineError, NativeFailure, NativeMode } from './native-audio-engine';
+import { CancelledError, messageOf } from '../../shared/errors';
+import type { NativeMode, NativeStatus } from '../../shared/ipc';
+import { DRUM_PIECES } from '../drums/drum-map';
+import { NativeEngineError, NativeFailure } from './native-audio-engine';
 import { AudioEngineMode, NATIVE_MODE_FOR, activateMode, failureReason, fallbackFor, translateDeviceId } from './engine-switch';
 
 export interface ControllerUi {
@@ -33,27 +36,21 @@ export interface NativeEngineLike extends AudioEngine {
 export interface ControllerDeps {
   web: WebEngineLike;
   native: NativeEngineLike | null;
-  /** ready: the exe is there; missing: not built; unsupported: not Windows. */
-  nativeStatus(): 'ready' | 'missing' | 'unsupported';
+  nativeStatus(): NativeStatus;
   ui(): ControllerUi | null;
   values(): SoundSettingsValues;
   /** Updates the sound settings and persists them. */
   updateValues(patch: Partial<SoundSettingsValues>): void;
-  applyVolumes(engine: AudioEngine): void;
   resetLatency(): void;
 }
-
-const QUIET_ERRORS = new Set(['Kit load superseded', 'Audio engine released', 'Engine start superseded']);
-const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export class EngineController {
   private current: AudioEngine;
   private mode: AudioEngineMode = 'standard';
   private switchToken = 0;
   private kitToken = 0;
-  /** Bumped each time a mode is committed; a failure is handled once per activation. */
-  private activation = 0;
-  private handledActivation = -1;
+  /** A failure is handled once per committed mode. */
+  private failureHandled = false;
   private busy = false;
   /** True between releasing the old engine and committing the new one: no engine may load. */
   private uncommitted = false;
@@ -106,7 +103,7 @@ export class EngineController {
       if (requested !== 'standard') await web.release();
       if (stale()) return;
       const { mode, reason } = await activateMode(requested, async (m) => {
-        if (stale()) throw new Error('Engine start superseded');
+        if (stale()) throw new CancelledError('Engine start superseded');
         if (m === 'standard') return;
         const status = native ? this.deps.nativeStatus() : 'missing';
         if (status === 'unsupported') throw new NativeEngineError('unsupported', 'Windows only');
@@ -123,7 +120,7 @@ export class EngineController {
       // Commit.
       this.current = mode === 'standard' ? web : native!;
       this.mode = mode;
-      this.activation++;
+      this.failureHandled = false;
       this.uncommitted = false;
       const ui = this.deps.ui();
       ui?.setActiveEngine(mode, reason ?? priorReason, mode === 'ultra' ? native?.openedDevice() ?? null : null);
@@ -136,7 +133,7 @@ export class EngineController {
         await this.setOutputDevice(deviceId);
         if (stale()) return;
       }
-      this.deps.applyVolumes(this.current);
+      this.applyVolumes();
       this.deps.resetLatency();
       this.setBusy(false);
 
@@ -145,7 +142,7 @@ export class EngineController {
       if (kitId && this.current.currentKitId() !== kitId) await this.loadKit(kitId);
       else ui?.setCredits(this.current.currentCredits());
     } catch (error) {
-      if (!stale() && !QUIET_ERRORS.has(messageOf(error))) this.deps.ui()?.setError(messageOf(error));
+      if (!stale() && !(error instanceof CancelledError)) this.deps.ui()?.setError(messageOf(error));
     } finally {
       if (!stale()) {
         this.uncommitted = false;
@@ -156,10 +153,17 @@ export class EngineController {
 
   /** A native mode failed while in use (device lost, crash, hang): fall back once and say why. */
   onNativeFailure(failure: NativeFailure, detail = '', device: string | null = null): void {
-    if (this.mode === 'standard' || this.handledActivation === this.activation) return;
-    this.handledActivation = this.activation;
+    if (this.mode === 'standard' || this.failureHandled) return;
+    this.failureHandled = true;
     const next = fallbackFor(this.mode, failure);
     void this.switchEngine(next, failureReason(this.mode, failure, detail, next, device));
+  }
+
+  /** Sends the current volumes to the active engine. */
+  applyVolumes(): void {
+    const { master, pieces } = this.deps.values();
+    this.current.setMasterVolume(master);
+    for (const { id } of DRUM_PIECES) this.current.setPieceVolume(id, pieces[id] ?? 1);
   }
 
   /** Output device picked in Sound settings (ids are per engine; native ids are names). */
@@ -199,7 +203,7 @@ export class EngineController {
       ui()?.setLoading(null);
       ui()?.setCredits(engine.currentCredits());
     } catch (error) {
-      if (!current() || QUIET_ERRORS.has(messageOf(error))) return;
+      if (!current() || error instanceof CancelledError) return;
       ui()?.setLoading(null);
       if (error instanceof NativeEngineError && engine === this.current && this.mode !== 'standard') {
         this.onNativeFailure(error.failure, error.message, error.device ?? null);

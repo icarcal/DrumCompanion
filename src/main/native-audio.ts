@@ -12,36 +12,10 @@
 import { spawn as nodeSpawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { sameDevice } from '../shared/device-label';
-
-export type NativeMode = 'shared' | 'exclusive';
-
-export interface NativeDevice {
-  index: number;
-  name: string;
-  isDefault: boolean;
-}
-
-export interface NativeOpened {
-  mode: NativeMode;
-  device: string;
-  periodFrames: number;
-  periods: number;
-  sampleRate: number;
-  bufferMs: number;
-}
-
-export type NativeStats = Record<string, unknown> & Partial<Pick<NativeOpened, 'bufferMs' | 'periodFrames' | 'periods' | 'sampleRate'>>;
-
-/** Events for the renderer. `exit` is expected after shutdown(), otherwise a crash. */
-export type NativeEvent =
-  | { type: 'stopped' }
-  | { type: 'started' }
-  | { type: 'rerouted' }
-  | { type: 'exit'; code: number | null; expected: boolean };
-
-/** missing: exe not found; crashed: the process died; timeout: no reply in time; failed: engine said error. */
-export type NativeErrorCode = 'missing' | 'crashed' | 'timeout' | 'failed';
+import { findDevice } from '../shared/device-label';
+import { messageOf } from '../shared/errors';
+import type { NativeDevice, NativeErrorCode, NativeEvent, NativeMode, NativeOpened, NativeStats, NativeStatus } from '../shared/ipc';
+import { clamp } from '../shared/parse';
 
 export class NativeAudioError extends Error {
   constructor(readonly code: NativeErrorCode, message: string) {
@@ -109,16 +83,13 @@ export function engineExePathFor(
 /** Device index for a saved device name (indexes shift on hot-plug); -1 = system default. */
 export function findDeviceIndex(devices: NativeDevice[], name: string | null): number {
   if (!name) return -1;
-  const exact = devices.find((d) => d.name === name);
-  if (exact) return exact.index;
-  return devices.find((d) => sameDevice(d.name, name))?.index ?? -1;
+  return findDevice(devices, name, (d) => d.name)?.index ?? -1;
 }
 
 /** Engine gain range is 0..16; plain decimal text, no exponent. Null for non-numbers. */
 export function formatGain(g: number): string | null {
   if (typeof g !== 'number' || Number.isNaN(g)) return null;
-  const clamped = Math.min(16, Math.max(0, g));
-  return String(Number(clamped.toFixed(5)));
+  return String(Number(clamp(g, 0, 16).toFixed(5)));
 }
 
 const isInt = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && Math.abs(n) <= 2 ** 31 - 1;
@@ -144,7 +115,6 @@ const TIMEOUT_MS = {
   // One big FLAC can take a while to decode and resample.
   load: 60_000,
   'unload-all': 10_000,
-  close: 5_000,
   ping: 3_000,
   stats: 3_000,
   quit: 2_000,
@@ -156,7 +126,6 @@ const REPLY_KEY: Record<RequestCmd, string> = {
   open: 'opened',
   load: 'loaded',
   'unload-all': 'unloaded',
-  close: 'closed',
   ping: 'pong',
   stats: 'stats',
   quit: 'bye',
@@ -168,7 +137,6 @@ interface Pending {
   resolve: (v: unknown) => void;
   reject: (e: Error) => void;
   timer: ReturnType<typeof setTimeout> | null;
-  child: SidecarChild;
 }
 
 export interface SidecarOptions {
@@ -176,6 +144,17 @@ export interface SidecarOptions {
   spawn?: SpawnFn;
   exists?: (p: string) => boolean;
   log?: (msg: string) => void;
+}
+
+/** True if `p` resolves within `ms`. */
+async function settledWithin(p: Promise<void>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<false>((r) => {
+    timer = setTimeout(() => r(false), ms);
+  });
+  const settled = await Promise.race([p.then(() => true), timeout]);
+  clearTimeout(timer);
+  return settled;
 }
 
 export class NativeAudioSidecar {
@@ -198,9 +177,10 @@ export class NativeAudioSidecar {
     this.log = opts.log ?? ((m) => console.warn(`[native-audio] ${m}`));
   }
 
-  /** True when the engine executable is there (it may not be running yet). */
-  available(): boolean {
-    return this.opts.exePath !== null && this.exists(this.opts.exePath);
+  /** Whether the engine can be used here (it may not be running yet). */
+  status(): NativeStatus {
+    if (this.opts.exePath === null) return 'unsupported';
+    return this.exists(this.opts.exePath) ? 'ready' : 'missing';
   }
 
   running(): boolean {
@@ -245,10 +225,6 @@ export class NativeAudioSidecar {
     return Number(await this.request('unload-all', 'unload-all'));
   }
 
-  async close(): Promise<void> {
-    await this.request('close', 'close');
-  }
-
   async ping(): Promise<boolean> {
     return (await this.request('ping', 'ping')) === true;
   }
@@ -265,11 +241,6 @@ export class NativeAudioSidecar {
     if (!isInt(sampleId) || sampleId < 0 || g === null || !isInt(group) || !isInt(voiceKey)) return false;
     const play = `play ${sampleId} ${g} ${group} ${voiceKey}`;
     return this.send(isInt(chokeGroup) && chokeGroup >= 0 ? `choke ${chokeGroup} ${CHOKE_FADE_MS}\n${play}` : play);
-  }
-
-  choke(group: number, fadeMs: number): boolean {
-    if (!isInt(group) || typeof fadeMs !== 'number' || !Number.isFinite(fadeMs) || fadeMs < 0 || fadeMs > 60_000) return false;
-    return this.send(`choke ${group} ${Math.round(fadeMs)}`);
   }
 
   master(gain: number): boolean {
@@ -310,13 +281,8 @@ export class NativeAudioSidecar {
     const exited = this.exitOf(child);
     // Fail what is pending now: the engine answers quit with bye, which must not be taken as a
     // reply to them, and the queued lines must not be written to a closed stdin.
-    const pending = this.queue;
-    this.queue = [];
-    this.stale = pending.length > 0 ? 1 : 0; // the one in flight still answers; drop that line
-    for (const p of pending) {
-      if (p.timer) clearTimeout(p.timer);
-      p.reject(new NativeAudioError('crashed', 'native engine is shutting down'));
-    }
+    this.stale = this.queue.length > 0 ? 1 : 0; // the one in flight still answers; drop that line
+    this.failPending('native engine is shutting down');
     try {
       child.stdin.write('quit\n');
       child.stdin.end();
@@ -334,25 +300,10 @@ export class NativeAudioSidecar {
   }
 
   private async waitOrKill(child: SidecarChild, exited: Promise<void>, ms: number): Promise<void> {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const timeout = new Promise<'timeout'>((r) => {
-      timer = setTimeout(() => r('timeout'), ms);
-    });
-    const result = await Promise.race([exited, timeout]);
-    if (timer) clearTimeout(timer);
-    if (result === 'timeout' && this.child === child) {
-      child.kill();
-      // TerminateProcess normally ends it at once; never wait forever if no exit event comes.
-      let killTimer: ReturnType<typeof setTimeout> | null = null;
-      const afterKill = await Promise.race([
-        exited,
-        new Promise<'timeout'>((r) => {
-          killTimer = setTimeout(() => r('timeout'), 1_000);
-        }),
-      ]);
-      if (killTimer) clearTimeout(killTimer);
-      if (afterKill === 'timeout') this.onExit(child, null, 'did not exit after kill');
-    }
+    if ((await settledWithin(exited, ms)) || this.child !== child) return;
+    child.kill();
+    // TerminateProcess normally ends it at once; never wait forever if no exit event comes.
+    if (!(await settledWithin(exited, 1_000))) this.onExit(child, null, 'did not exit after kill');
   }
 
   // --- Internals ---
@@ -361,9 +312,9 @@ export class NativeAudioSidecar {
     for (const cb of this.listeners) cb(e);
   }
 
-  private ensureChild(): SidecarChild {
-    if (this.child) return this.child;
-    if (!this.available()) {
+  private ensureChild(): void {
+    if (this.child) return;
+    if (this.status() !== 'ready') {
       throw new NativeAudioError('missing', 'Native engine not built (npm run build:engine)');
     }
     const child = this.spawnFn(this.opts.exePath!);
@@ -381,7 +332,6 @@ export class NativeAudioSidecar {
     child.stdin.on('error', (e) => this.log(`stdin: ${e.message}`));
     child.on('error', (e) => this.onExit(child, null, e.message));
     child.on('exit', (code) => this.onExit(child, code, null));
-    return child;
   }
 
   private request(cmd: RequestCmd, line: string): Promise<unknown> {
@@ -390,14 +340,13 @@ export class NativeAudioSidecar {
   }
 
   private enqueue(cmd: RequestCmd, line: string): Promise<unknown> {
-    let child: SidecarChild;
     try {
-      child = this.ensureChild();
+      this.ensureChild();
     } catch (e) {
       return Promise.reject(e);
     }
     return new Promise((resolve, reject) => {
-      this.queue.push({ line, cmd, resolve, reject, timer: null, child });
+      this.queue.push({ line, cmd, resolve, reject, timer: null });
       if (this.queue.length === 1) this.dispatch();
     });
   }
@@ -412,9 +361,9 @@ export class NativeAudioSidecar {
       this.dispatch();
     }, TIMEOUT_MS[p.cmd]);
     try {
-      p.child.stdin.write(`${p.line}\n`);
+      this.child?.stdin.write(`${p.line}\n`);
     } catch (e) {
-      this.log(`write failed: ${e instanceof Error ? e.message : String(e)}`);
+      this.log(`write failed: ${messageOf(e)}`);
     }
   }
 
@@ -463,19 +412,24 @@ export class NativeAudioSidecar {
     this.dispatch();
   }
 
+  /** Rejects every request still waiting for a reply. */
+  private failPending(why: string): void {
+    const pending = this.queue;
+    this.queue = [];
+    for (const p of pending) {
+      if (p.timer) clearTimeout(p.timer);
+      p.reject(new NativeAudioError('crashed', why));
+    }
+  }
+
   private onExit(child: SidecarChild, code: number | null, error: string | null): void {
     if (this.child !== child) return;
     this.child = null;
     const expected = this.expectingExit;
     this.expectingExit = false;
-    const pending = this.queue;
-    this.queue = [];
     this.stale = 0;
     const why = error ? `native engine failed to run: ${error}` : `native engine exited (code ${code})`;
-    for (const p of pending) {
-      if (p.timer) clearTimeout(p.timer);
-      p.reject(new NativeAudioError('crashed', why));
-    }
+    this.failPending(why);
     if (!expected) this.log(why);
     this.emit({ type: 'exit', code, expected });
   }

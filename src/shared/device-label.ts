@@ -17,3 +17,8 @@ export function sameDevice(a: string, b: string): boolean {
   const na = normalizeDeviceLabel(a).toLowerCase();
   return na !== '' && na === normalizeDeviceLabel(b).toLowerCase();
 }
+
+/** The device called `name`: exact first, then normalized. */
+export function findDevice<T>(devices: readonly T[], name: string, nameOf: (d: T) => string): T | undefined {
+  return devices.find((d) => nameOf(d) === name) ?? devices.find((d) => sameDevice(nameOf(d), name));
+}

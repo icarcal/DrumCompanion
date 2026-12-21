@@ -2,7 +2,8 @@
 import * as path from 'path';
 import type { IpcMain, WebContents } from 'electron';
 import { registerNativeAudioIpc } from '../native-audio-ipc';
-import { NativeAudioError, NativeAudioSidecar, NativeEvent } from '../native-audio';
+import { NativeAudioError, NativeAudioSidecar } from '../native-audio';
+import type { NativeEvent } from '../../shared/ipc';
 
 function setup() {
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
@@ -13,7 +14,7 @@ function setup() {
   } as unknown as IpcMain;
   let emit: (e: NativeEvent) => void = () => {};
   const sidecar = {
-    available: jest.fn(() => true),
+    status: jest.fn(() => 'ready'),
     devices: jest.fn(async () => [{ index: 0, name: 'A', isDefault: true }]),
     open: jest.fn(async () => ({ mode: 'shared', device: 'A', periodFrames: 480, periods: 2, sampleRate: 48000, bufferMs: 20 })),
     load: jest.fn(async () => 100),
@@ -62,7 +63,7 @@ describe('registerNativeAudioIpc', () => {
     await expect(invoke('native-audio:open', 'exclusive', 'A')).resolves.toEqual({ ok: false, code: 'timeout', error: 'slow' });
     sidecar.unloadAll.mockRejectedValueOnce(new Error('odd'));
     await expect(invoke('native-audio:unload-all')).resolves.toEqual({ ok: false, code: 'failed', error: 'odd' });
-    expect(await invoke('native-audio:available')).toBe(true);
+    expect(await invoke('native-audio:status')).toBe('ready');
   });
 
   it('passes the device name, or null for empty', async () => {

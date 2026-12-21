@@ -10,12 +10,14 @@ export function isOwnOrigin(pageUrl: string, requestingOrigin: string): boolean 
   return page.origin === requestingOrigin;
 }
 
+export const isMidiPermission = (permission: string): boolean => permission === 'midi' || permission === 'midiSysex';
+
 /**
- * Permission *check* policy. MIDI as before. 'media' is allowed for the app's own origin only,
+ * Permission *check* policy. MIDI is always allowed. 'media' is allowed for the app's own origin only,
  * so enumerateDevices() returns output device labels (no capture is granted: requests stay denied).
  */
 export function isPermissionCheckAllowed(permission: string, requestingOrigin: string, pageUrl: string): boolean {
-  if (permission === 'midi' || permission === 'midiSysex') return true;
+  if (isMidiPermission(permission)) return true;
   if (permission === 'media') return isOwnOrigin(pageUrl, requestingOrigin);
   return false;
 }

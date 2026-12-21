@@ -1,15 +1,6 @@
 import type { MIDIDeviceInfo } from '../midi/midi-types';
+import type {} from '../../shared/ipc'; // window.electronAPI
 import { option } from './dom';
-
-declare global {
-  interface Window {
-    electronAPI: {
-      saveSettings: (key: string, value: unknown) => Promise<void>;
-      loadSettings: (key: string) => Promise<unknown>;
-      listKits: () => Promise<{ id: string; name: string; credits: string }[]>;
-    };
-  }
-}
 
 export class DeviceSelector {
   private select: HTMLSelectElement;

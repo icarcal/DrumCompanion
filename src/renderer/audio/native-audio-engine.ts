@@ -5,13 +5,22 @@
  */
 import type { DrumPieceId } from '../drums/drum-types';
 import type { PadHit } from '../pads/pad-types';
-import type { NativeDevice, NativeEvent, NativeMode, NativeOpened, NativeStats } from '../../main/native-audio';
+import { CancelledError, messageOf } from '../../shared/errors';
+import type {
+  NativeDevice,
+  NativeErrorCode,
+  NativeEvent,
+  NativeIpcApi,
+  NativeMode,
+  NativeOpened,
+  NativeResult,
+  NativeStats,
+  NativeStatus,
+} from '../../shared/ipc';
+import { clamp } from '../../shared/parse';
 import type { AudioEngine, LoadProgress, OutputDevice } from './audio-engine';
 import { KitDefinition, SoundKey, createRoundRobin } from './kit-model';
 import { fetchKitDefinition, planHit } from './sampler';
-
-export type { NativeMode, NativeOpened } from '../../main/native-audio';
-export type NativeBridgeEvent = NativeEvent;
 
 /**
  * missing: not built; open-failed: the device refused (or the engine said error); crashed: the
@@ -28,7 +37,7 @@ export class NativeEngineError extends Error {
 }
 
 export interface NativeBridge {
-  available(): Promise<boolean>;
+  status(): Promise<NativeStatus>;
   devices(): Promise<NativeDevice[]>;
   open(mode: NativeMode, deviceName: string | null): Promise<NativeOpened>;
   load(sampleId: number, kitUrl: string): Promise<number>;
@@ -38,50 +47,25 @@ export interface NativeBridge {
   /** chokeGroup >= 0 fades that group first (hi-hat), in the same message; -1 = none. */
   play(sampleId: number, gain: number, group: number, voiceKey: number, chokeGroup: number): void;
   master(gain: number): void;
-  onEvent(cb: (e: NativeBridgeEvent) => void): () => void;
+  onEvent(cb: (e: NativeEvent) => void): () => void;
 }
 
-type IpcResult<T> = { ok: true; value: T } | { ok: false; code: string; error: string };
-
-/** What preload exposes as window.nativeAudio. */
-export interface NativeIpcApi {
-  /** process.platform of the app; the native engine is Windows-only. */
-  platform?: string;
-  available(): Promise<boolean>;
-  devices(): Promise<IpcResult<NativeDevice[]>>;
-  open(mode: NativeMode, deviceName: string | null): Promise<IpcResult<NativeOpened>>;
-  load(sampleId: number, url: string): Promise<IpcResult<number>>;
-  unloadAll(): Promise<IpcResult<number>>;
-  stats(): Promise<IpcResult<NativeStats>>;
-  shutdown(): Promise<IpcResult<void>>;
-  play(sampleId: number, gain: number, group: number, voiceKey: number, chokeGroup: number): void;
-  master(gain: number): void;
-  onEvent(cb: (event: NativeBridgeEvent) => void): () => void;
-}
-
-declare global {
-  interface Window {
-    /** Missing outside Electron (tests). */
-    nativeAudio?: NativeIpcApi;
-  }
-}
-
-const FAILURE_FOR_CODE: Record<string, NativeFailure> = {
+const FAILURE_FOR_CODE: Partial<Record<NativeErrorCode, NativeFailure>> = {
   missing: 'missing',
   crashed: 'crashed',
   timeout: 'timeout',
 };
 
-async function unwrap<T>(p: Promise<IpcResult<T>>): Promise<T> {
+async function unwrap<T>(p: Promise<NativeResult<T>>): Promise<T> {
   const r = await p;
   if (r.ok === true) return (r as { value: T }).value;
-  const f = r as { code: string; error: string };
+  const f = r as { code: NativeErrorCode; error: string };
   throw new NativeEngineError(FAILURE_FOR_CODE[f.code] ?? 'open-failed', f.error);
 }
 
 export function createIpcBridge(api: NativeIpcApi): NativeBridge {
   return {
-    available: () => api.available(),
+    status: () => api.status(),
     devices: () => unwrap(api.devices()),
     open: (mode, deviceName) => unwrap(api.open(mode, deviceName)),
     load: (id, url) => unwrap(api.load(id, url)),
@@ -130,13 +114,7 @@ export class NativeAudioEngine implements AudioEngine {
   constructor(
     private readonly bridge: NativeBridge,
     private readonly fetchFn: typeof fetch = (...a) => fetch(...a),
-    private readonly platform = 'win32',
   ) {}
-
-  /** The native engine is WASAPI: Windows only. */
-  supported(): boolean {
-    return this.platform === 'win32';
-  }
 
   /** Opens the device (closing any open one first). Throws NativeEngineError on failure. */
   async start(mode: NativeMode, deviceName: string | null): Promise<NativeOpened> {
@@ -151,9 +129,9 @@ export class NativeAudioEngine implements AudioEngine {
       opened = await this.bridge.open(mode, deviceName);
     } catch (e) {
       const failure = e instanceof NativeEngineError ? e.failure : 'open-failed';
-      throw new NativeEngineError(failure, e instanceof Error ? e.message : String(e), deviceName);
+      throw new NativeEngineError(failure, messageOf(e), deviceName);
     }
-    if (gen !== this.gen) throw new Error('Engine start superseded');
+    if (gen !== this.gen) throw new CancelledError('Engine start superseded');
     this.mode = mode;
     this.opened = opened;
     // A master sent before the sidecar was running was dropped; send it again.
@@ -161,9 +139,8 @@ export class NativeAudioEngine implements AudioEngine {
     return opened;
   }
 
-  /** Whether drum-engine.exe is there (false outside Windows or when not built). */
-  available(): Promise<boolean> {
-    return this.bridge.available().catch(() => false);
+  status(): Promise<NativeStatus> {
+    return this.bridge.status().catch(() => 'missing' as const);
   }
 
   activeMode(): NativeMode | null {
@@ -214,7 +191,7 @@ export class NativeAudioEngine implements AudioEngine {
       .catch(() => {});
   }
 
-  private onEvent(e: NativeBridgeEvent): void {
+  private onEvent(e: NativeEvent): void {
     if (!this.active) return;
     switch (e.type) {
       case 'rerouted':
@@ -268,7 +245,7 @@ export class NativeAudioEngine implements AudioEngine {
       if (name === null || mode === 'exclusive') throw e;
       // Shared: back to the default device; if even that fails, the error goes up for fallback.
       await this.start(mode, null);
-      throw new Error(e instanceof Error ? e.message : String(e));
+      throw new Error(messageOf(e));
     }
   }
 
@@ -288,12 +265,12 @@ export class NativeAudioEngine implements AudioEngine {
   }
 
   setMasterVolume(v: number): void {
-    this.masterVolume = Math.min(1, Math.max(0, v));
+    this.masterVolume = clamp(v, 0, 1);
     this.bridge.master(this.masterVolume);
   }
 
   setPieceVolume(piece: DrumPieceId, v: number): void {
-    this.pieceVolume.set(piece, Math.min(1, Math.max(0, v)));
+    this.pieceVolume.set(piece, clamp(v, 0, 1));
   }
 
   /**
@@ -304,7 +281,7 @@ export class NativeAudioEngine implements AudioEngine {
     const token = ++this.loadSeq;
     const current = (): boolean => token === this.loadSeq;
     const { kit, sampleUrl } = await fetchKitDefinition(this.fetchFn, kitId);
-    if (!current()) throw new Error(SUPERSEDED);
+    if (!current()) throw new CancelledError(SUPERSEDED);
     const total = kit.samplePaths.length;
     if (total > MAX_SAMPLES) throw new Error(`Kit has too many samples for the native engine (${total})`);
     this.kit = null;
@@ -312,13 +289,13 @@ export class NativeAudioEngine implements AudioEngine {
     await this.bridge.unloadAll();
     const ids = new Map<string, number>();
     for (let i = 0; i < total; i++) {
-      if (!current()) throw new Error(SUPERSEDED);
+      if (!current()) throw new CancelledError(SUPERSEDED);
       const path = kit.samplePaths[i];
       try {
         await this.bridge.load(i, sampleUrl(path));
       } catch (e) {
-        if (!current()) throw new Error(SUPERSEDED);
-        const message = `Failed to load sample ${path}: ${e instanceof Error ? e.message : String(e)}`;
+        if (!current()) throw new CancelledError(SUPERSEDED);
+        const message = `Failed to load sample ${path}: ${messageOf(e)}`;
         // The engine died or hung: a native failure (fallback). A bad file is a kit error.
         if (e instanceof NativeEngineError && e.failure !== 'open-failed') throw new NativeEngineError(e.failure, message);
         throw new Error(message);
@@ -326,7 +303,7 @@ export class NativeAudioEngine implements AudioEngine {
       ids.set(path, i);
       onProgress?.({ loaded: i + 1, total });
     }
-    if (!current()) throw new Error(SUPERSEDED);
+    if (!current()) throw new CancelledError(SUPERSEDED);
     this.kit = kit;
     this.sampleIds = ids;
     this.voiceKeys = new Map([...kit.sounds.keys()].map((k, i) => [k, i]));

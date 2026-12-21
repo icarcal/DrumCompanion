@@ -1,14 +1,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { pathToFileURL } from 'url';
+import type { KitInfo } from '../shared/ipc';
 
 const SCHEME = 'kit://';
-
-export interface KitInfo {
-  id: string;
-  name: string;
-  credits: string;
-}
 
 /** Maps a kit:// URL to an absolute file path inside kitsRoot, or null if it is not allowed. */
 export function resolveKitPath(kitsRoot: string, url: string): string | null {

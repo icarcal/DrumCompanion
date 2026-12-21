@@ -1,9 +1,10 @@
 import { app, BrowserWindow, ipcMain, net, protocol } from 'electron';
 import Store from 'electron-store';
-import { isPermissionCheckAllowed } from './permissions';
+import { isMidiPermission, isPermissionCheckAllowed } from './permissions';
 import { devRootFor, handleKitRequest, kitsRootFor, listKitsIn } from './kit-protocol';
 import { NativeAudioSidecar, engineExePathFor } from './native-audio';
 import { registerNativeAudioIpc } from './native-audio-ipc';
+import { IPC } from '../shared/ipc';
 
 declare const MAIN_WINDOW_WEBPACK_ENTRY: string;
 declare const MAIN_WINDOW_PRELOAD_WEBPACK_ENTRY: string;
@@ -19,12 +20,12 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'kit', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
 
-const getKitsRoot = (): string =>
-  kitsRootFor(app.isPackaged, devRootFor(app.getAppPath()), app.getPath('userData'));
+const devRoot = devRootFor(app.getAppPath());
+const getKitsRoot = (): string => kitsRootFor(app.isPackaged, devRoot, app.getPath('userData'));
 
 // Native low-latency audio sidecar: spawned on first use, killed on quit.
 const nativeAudio = new NativeAudioSidecar({
-  exePath: engineExePathFor(app.isPackaged, devRootFor(app.getAppPath()), process.resourcesPath),
+  exePath: engineExePathFor(app.isPackaged, devRoot, process.resourcesPath),
 });
 let mainWindow: BrowserWindow | null = null;
 registerNativeAudioIpc(ipcMain, nativeAudio, getKitsRoot, () => mainWindow?.webContents ?? null);
@@ -36,7 +37,7 @@ const createWindow = (): void => {
     minWidth: 900,
     minHeight: 600,
     // Packaged builds take the icon from the executable; dev runs need it set here.
-    ...(app.isPackaged ? {} : { icon: `${devRootFor(app.getAppPath())}/assets/icon.png` }),
+    ...(app.isPackaged ? {} : { icon: `${devRoot}/assets/icon.png` }),
     webPreferences: {
       preload: MAIN_WINDOW_PRELOAD_WEBPACK_ENTRY,
       contextIsolation: true,
@@ -48,13 +49,7 @@ const createWindow = (): void => {
 
   // Grant MIDI permissions automatically
   win.webContents.session.setPermissionRequestHandler(
-    (_webContents, permission, callback) => {
-      if (permission === 'midi' || permission === 'midiSysex') {
-        callback(true);
-        return;
-      }
-      callback(false);
-    }
+    (_webContents, permission, callback) => callback(isMidiPermission(permission))
   );
 
   win.webContents.session.setPermissionCheckHandler(
@@ -69,15 +64,15 @@ const createWindow = (): void => {
 };
 
 // Settings IPC handlers
-ipcMain.handle('save-settings', (_event, key: string, value: unknown) => {
+ipcMain.handle(IPC.saveSettings, (_event, key: string, value: unknown) => {
   store.set(key, value);
 });
 
-ipcMain.handle('load-settings', (_event, key: string) => {
+ipcMain.handle(IPC.loadSettings, (_event, key: string) => {
   return store.get(key);
 });
 
-ipcMain.handle('list-kits', () => listKitsIn(getKitsRoot()));
+ipcMain.handle(IPC.listKits, () => listKitsIn(getKitsRoot()));
 
 app.on('ready', () => {
   protocol.handle('kit', (request) =>

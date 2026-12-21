@@ -2,6 +2,7 @@
  * Sampler logic shared by both audio engines (Web Audio and the native sidecar):
  * kit loading over kit://, sample choice, gain and the voice/choke constants.
  */
+import { clamp } from '../../shared/parse';
 import { PadHit } from '../pads/pad-types';
 import { parseSfz } from './sfz-parser';
 import { KitDefinition, KitMapping, RoundRobin, SoundKey, buildKit, pickSample, soundKeyFor } from './kit-model';
@@ -12,7 +13,7 @@ export const MAX_VOICES_PER_SOUND = 8;
 export const VOICE_FADE_S = 0.03;
 
 export function velocityToGain(velocity: number): number {
-  return Math.min(1, Math.max(0, Math.pow(velocity / 127, 1.6)));
+  return clamp(Math.pow(velocity / 127, 1.6), 0, 1);
 }
 
 const seg = (path: string) => path.split('/').map(encodeURIComponent).join('/');

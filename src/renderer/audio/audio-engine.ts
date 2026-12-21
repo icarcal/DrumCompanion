@@ -1,3 +1,5 @@
+import { CancelledError, messageOf } from '../../shared/errors';
+import { clamp } from '../../shared/parse';
 import { DrumPieceId } from '../drums/drum-types';
 import { PadHit } from '../pads/pad-types';
 import { KitDefinition, RoundRobin, SoundKey, createRoundRobin } from './kit-model';
@@ -17,7 +19,7 @@ export interface AudioEngine {
   setPieceVolume(piece: DrumPieceId, v: number): void;
   currentKitId(): string | null;
   currentCredits(): string | null;
-  /** Audio output latency the browser reports (base + output), in ms; null before audio starts. */
+  /** Output latency of the open device, in ms; null before audio starts. */
   outputLatencyMs(): number | null;
   /** Route output to a device id; null or 'default' is the system default. Rejects if the device is unavailable. */
   setOutputDevice(deviceId: string | null): Promise<void>;
@@ -122,16 +124,16 @@ export class WebAudioEngine implements AudioEngine {
   }
 
   setMasterVolume(v: number): void {
-    this.masterVolume = Math.min(1, Math.max(0, v));
+    this.masterVolume = clamp(v, 0, 1);
     if (this.master) this.master.gain.value = this.masterVolume;
   }
 
   setPieceVolume(piece: DrumPieceId, v: number): void {
-    this.pieceVolume.set(piece, Math.min(1, Math.max(0, v)));
+    this.pieceVolume.set(piece, clamp(v, 0, 1));
   }
 
   async loadKit(kitId: string, onProgress?: (p: LoadProgress) => void): Promise<void> {
-    if (this.released) throw new Error('Audio engine released');
+    if (this.released) throw new CancelledError('Audio engine released');
     const ctx = this.ensureCtx();
     const token = ++this.loadSeq;
     const { kit, sampleUrl } = await fetchKitDefinition(this.fetchFn, kitId);
@@ -150,7 +152,7 @@ export class WebAudioEngine implements AudioEngine {
         buffers.set(path, decoded);
       } catch (e) {
         aborted = true;
-        throw new Error(`Failed to load sample ${path}: ${e instanceof Error ? e.message : String(e)}`);
+        throw new Error(`Failed to load sample ${path}: ${messageOf(e)}`);
       }
       loaded++;
       onProgress?.({ loaded, total });
@@ -160,7 +162,7 @@ export class WebAudioEngine implements AudioEngine {
     };
     await Promise.all(Array.from({ length: Math.min(DECODE_CONCURRENCY, total) }, worker));
 
-    if (token !== this.loadSeq) throw new Error('Kit load superseded');
+    if (token !== this.loadSeq) throw new CancelledError('Kit load superseded');
     this.kit = kit;
     this.buffers = buffers;
     this.rr = createRoundRobin();
