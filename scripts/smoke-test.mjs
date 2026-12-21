@@ -92,7 +92,8 @@ try {
   const window = await connect(page.webSocketDebuggerUrl);
   const evaluate = async (expression) =>
     (await window.call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result.value;
-  await until('the sound settings', () => evaluate(`document.querySelectorAll('.engine-btn').length > 0`));
+  // Not busy = startup is done. Until then the app may still shut down the engine this test is using.
+  await until('the sound settings', () => evaluate(`!!document.querySelector('.engine-btn[data-mode="standard"][aria-disabled="false"]')`));
   const got = await evaluate(PROBE);
   console.log(JSON.stringify(got, null, 2));
   const audio = got.devices.value?.length ? await evaluate(AUDIO_PROBE) : null;
