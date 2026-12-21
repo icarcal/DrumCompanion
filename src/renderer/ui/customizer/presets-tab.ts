@@ -11,7 +11,8 @@ import {
   updatePreset,
   type UserLookPreset,
 } from '../../looks/look-presets-store';
-import { button, el, section } from './controls';
+import { section } from './controls';
+import { button, el } from '../dom';
 
 type Mode = 'idle' | 'save' | 'rename' | 'delete';
 

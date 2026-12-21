@@ -6,12 +6,14 @@
   --bg-3: #27333b;
   --panel: #111820;
   --panel-soft: #1b252e;
+  --panel-glass: rgba(17, 24, 32, 0.72);
   --stroke: rgba(255, 255, 255, 0.08);
   --text: #eef2f4;
   --text-muted: #9fb0bb;
   --accent: #f4b05a;
   --accent-strong: #f08a4b;
   --accent-soft: rgba(244, 176, 90, 0.2);
+  --on-accent: #1b1206;
   --good: #7bd389;
   --warn: #f4b05a;
   --bad: #e36b6b;
@@ -112,7 +114,7 @@ body {
   max-width: 280px;
   border-radius: 999px;
   border: 1px solid var(--stroke);
-  background: rgba(17, 24, 32, 0.72);
+  background: var(--panel-glass);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
 }
 
@@ -274,6 +276,8 @@ body {
   gap: 18px;
   overflow-y: auto;
   max-height: 100%;
+  padding-right: 6px;
+  scrollbar-gutter: stable;
 }
 
 .info-card {
@@ -388,11 +392,6 @@ body {
   background-color: var(--accent);
 }
 
-.info-panel {
-  padding-right: 6px;
-  scrollbar-gutter: stable;
-}
-
 /* --- Tips "i" button on the 3D view --- */
 
 .tips {
@@ -407,7 +406,7 @@ body {
   height: 30px;
   border-radius: 50%;
   border: 1px solid var(--stroke);
-  background: rgba(17, 24, 32, 0.72);
+  background: var(--panel-glass);
   color: var(--text-muted);
   font: 600 15px/1 Georgia, 'Times New Roman', serif;
   font-style: italic;
@@ -457,30 +456,6 @@ body {
   line-height: 1.45;
 }
 
-/* Toolbar buttons (created by the customizer and the settings panel, moved here at startup). */
-.toolbar .kc-toggle,
-.toolbar .settings-toggle {
-  position: static;
-  height: 44px;
-  border: 1px solid var(--stroke);
-  background: rgba(17, 24, 32, 0.72);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-}
-
-.toolbar .settings-toggle {
-  width: 44px;
-}
-
-.toolbar .kc-toggle:hover,
-.toolbar .settings-toggle:hover {
-  background: rgba(39, 51, 59, 0.9);
-}
-
-.toolbar .kc-toggle.active {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
 /* --- Latency chip (toolbar) --- */
 
 .latency-chip {
@@ -492,7 +467,7 @@ body {
   padding: 0 14px;
   border-radius: 999px;
   border: 1px solid var(--stroke);
-  background: rgba(17, 24, 32, 0.72);
+  background: var(--panel-glass);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
   cursor: help;
 }

@@ -4,19 +4,29 @@
  * Pure: no three.js, so it can be unit tested and shared with the UI.
  */
 
-export type ShellFinish = 'sparkle' | 'gloss' | 'satin' | 'wood' | 'pearl';
-export type HoopStyle = 'chrome' | 'shell';
-export type HeadType = 'coated' | 'clear' | 'black' | 'custom';
-export type HardwareFinish = 'chrome' | 'black' | 'gold' | 'nickel';
-export type CymbalTone = 'traditional' | 'brilliant' | 'dark' | 'custom';
-export type RugPattern = 'rings' | 'plain' | 'none';
-export type FloorType = 'wood' | 'dark' | 'concrete';
-export type SnareShell = 'chrome' | 'match';
+export const SHELL_FINISHES = ['sparkle', 'gloss', 'satin', 'wood', 'pearl'] as const;
+export type ShellFinish = (typeof SHELL_FINISHES)[number];
+export const HOOP_STYLES = ['chrome', 'shell'] as const;
+export type HoopStyle = (typeof HOOP_STYLES)[number];
+export const HEAD_TYPES = ['coated', 'clear', 'black', 'custom'] as const;
+export type HeadType = (typeof HEAD_TYPES)[number];
+export const HARDWARE_FINISHES = ['chrome', 'black', 'gold', 'nickel'] as const;
+export type HardwareFinish = (typeof HARDWARE_FINISHES)[number];
+export const CYMBAL_TONES = ['traditional', 'brilliant', 'dark', 'custom'] as const;
+export type CymbalTone = (typeof CYMBAL_TONES)[number];
+export const RUG_PATTERNS = ['rings', 'plain', 'none'] as const;
+export type RugPattern = (typeof RUG_PATTERNS)[number];
+export const FLOOR_TYPES = ['wood', 'dark', 'concrete'] as const;
+export type FloorType = (typeof FLOOR_TYPES)[number];
+export const SNARE_SHELLS = ['chrome', 'match'] as const;
+export type SnareShell = (typeof SNARE_SHELLS)[number];
 
 /** Drums that have a shell (and so a shell override). */
-export type ShellDrum = 'kick' | 'snare' | 'tom-high' | 'tom-mid' | 'tom-low';
-/** Every piece that can be moved, scaled, spun or hidden. Same ids as VisualPiece. Stored looks may still have a `throne` key: parseKitLook drops it. */
-export type LayoutPiece = 'kick' | 'snare' | 'hihat' | 'tom-high' | 'tom-mid' | 'tom-low' | 'crash' | 'ride';
+export const SHELL_DRUMS = ['kick', 'snare', 'tom-high', 'tom-mid', 'tom-low'] as const;
+export type ShellDrum = (typeof SHELL_DRUMS)[number];
+/** Every piece that can be moved, scaled, spun or hidden. Also the pieces the stage draws (VisualPiece). Stored looks may still have a `throne` key: parseKitLook drops it. */
+export const LAYOUT_PIECES = ['kick', 'snare', 'hihat', 'tom-high', 'tom-mid', 'tom-low', 'crash', 'ride'] as const;
+export type LayoutPiece = (typeof LAYOUT_PIECES)[number];
 
 export interface ShellLook {
   finish: ShellFinish;
@@ -78,16 +88,6 @@ export interface KitLook {
   layout: Record<LayoutPiece, PieceLayout>;
 }
 
-export const SHELL_FINISHES: readonly ShellFinish[] = ['sparkle', 'gloss', 'satin', 'wood', 'pearl'];
-export const HOOP_STYLES: readonly HoopStyle[] = ['chrome', 'shell'];
-export const HEAD_TYPES: readonly HeadType[] = ['coated', 'clear', 'black', 'custom'];
-export const HARDWARE_FINISHES: readonly HardwareFinish[] = ['chrome', 'black', 'gold', 'nickel'];
-export const CYMBAL_TONES: readonly CymbalTone[] = ['traditional', 'brilliant', 'dark', 'custom'];
-export const RUG_PATTERNS: readonly RugPattern[] = ['rings', 'plain', 'none'];
-export const FLOOR_TYPES: readonly FloorType[] = ['wood', 'dark', 'concrete'];
-export const SNARE_SHELLS: readonly SnareShell[] = ['chrome', 'match'];
-export const SHELL_DRUMS: readonly ShellDrum[] = ['kick', 'snare', 'tom-high', 'tom-mid', 'tom-low'];
-export const LAYOUT_PIECES: readonly LayoutPiece[] = ['kick', 'snare', 'hihat', 'tom-high', 'tom-mid', 'tom-low', 'crash', 'ride'];
 
 /**
  * Clamps. x/z: ±1 m keeps every piece on the rug and in frame; y: ±0.4 m keeps stands on the floor

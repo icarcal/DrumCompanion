@@ -302,7 +302,7 @@ describe('layout and canvas selection', () => {
     expect(scene.picks).toHaveLength(0);
     pointer(canvas, 'pointerdown', 10, 10);
     pointer(canvas, 'pointerup', 10, 10);
-    expect(scene.highlights).toEqual(['hihat-closed']);
+    expect(scene.highlights).toEqual(['hihat']);
   });
   it('marks the picked drum in the Drums tab', () => {
     kc.show();

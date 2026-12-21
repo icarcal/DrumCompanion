@@ -1,10 +1,6 @@
-/* --- Customize kit: toggle button (next to the settings gear) --- */
+/* --- Customize kit: toolbar button --- */
 
 .kc-toggle {
-  position: fixed;
-  top: 16px;
-  right: 72px;
-  z-index: 1001;
   height: 44px;
   padding: 0 18px 0 15px;
   display: inline-flex;
@@ -12,12 +8,12 @@
   gap: 8px;
   border: 1px solid var(--stroke);
   border-radius: 999px;
-  background: #2a2a2e;
+  background: var(--panel-glass);
   color: #e0e0e0;
   font: 600 13px/1 var(--font-body);
   letter-spacing: 0.02em;
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
   transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
 }
 
@@ -27,7 +23,7 @@
 }
 
 .kc-toggle:hover {
-  background: #3a3a3e;
+  background: rgba(39, 51, 59, 0.9);
 }
 
 .kc-toggle:hover svg {
@@ -37,11 +33,11 @@
 .kc-toggle.active {
   background: var(--accent);
   border-color: var(--accent);
-  color: #1b1206;
+  color: var(--on-accent);
 }
 
 .kc-toggle.active svg {
-  color: #1b1206;
+  color: var(--on-accent);
 }
 
 
@@ -194,7 +190,7 @@
 }
 
 .kc-tab.on {
-  color: #1b1206;
+  color: var(--on-accent);
   background: linear-gradient(180deg, var(--accent), var(--accent-strong));
   box-shadow: 0 4px 12px rgba(240, 138, 75, 0.25);
 }
@@ -628,7 +624,7 @@
 .kc-btn-primary {
   border-color: transparent;
   background: linear-gradient(180deg, var(--accent), var(--accent-strong));
-  color: #1b1206;
+  color: var(--on-accent);
 }
 
 .kc-btn-primary:hover:not(:disabled) {

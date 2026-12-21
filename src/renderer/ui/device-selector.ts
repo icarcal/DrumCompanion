@@ -1,4 +1,5 @@
 import type { MIDIDeviceInfo } from '../midi/midi-types';
+import { option } from './dom';
 
 declare global {
   interface Window {
@@ -11,19 +12,16 @@ declare global {
 }
 
 export class DeviceSelector {
-  private container: HTMLElement;
   private select: HTMLSelectElement;
   private onSelect: ((deviceId: string) => void) | null = null;
   private lastDeviceId: string | null = null;
 
-  constructor(container: HTMLElement) {
-    this.container = container;
-
+  constructor(readonly element: HTMLElement) {
     this.select = document.createElement('select');
     this.select.classList.add('device-selector');
 
     this.addDefaultOption();
-    this.container.appendChild(this.select);
+    this.element.appendChild(this.select);
 
     this.select.addEventListener('change', this.handleChange);
 
@@ -32,9 +30,7 @@ export class DeviceSelector {
   }
 
   private addDefaultOption(): void {
-    const defaultOpt = document.createElement('option');
-    defaultOpt.value = '';
-    defaultOpt.textContent = 'Select MIDI Device...';
+    const defaultOpt = option('', 'Select MIDI Device...');
     defaultOpt.disabled = true;
     defaultOpt.selected = true;
     this.select.appendChild(defaultOpt);
@@ -80,10 +76,7 @@ export class DeviceSelector {
     }
 
     for (const device of devices) {
-      const option = document.createElement('option');
-      option.value = device.id;
-      option.textContent = device.name;
-      this.select.appendChild(option);
+      this.select.appendChild(option(device.id, device.name));
     }
 
     // Pick automatically: keep the current device, else the last used one,
@@ -103,10 +96,6 @@ export class DeviceSelector {
   getSelectedDeviceId(): string | null {
     const value = this.select.value;
     return value || null;
-  }
-
-  setSelectedDeviceId(deviceId: string): void {
-    this.select.value = deviceId;
   }
 
   destroy(): void {

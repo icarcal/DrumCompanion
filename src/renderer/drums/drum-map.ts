@@ -6,16 +6,16 @@ import type {
 } from './drum-types';
 
 export const DRUM_PIECES: readonly DrumPieceDefinition[] = [
-  { id: 'kick', name: 'Kick', category: 'drum' },
-  { id: 'snare', name: 'Snare', category: 'drum' },
-  { id: 'hihat-closed', name: 'Hi-Hat (Closed)', category: 'cymbal' },
-  { id: 'hihat-open', name: 'Hi-Hat (Open)', category: 'cymbal' },
-  { id: 'hihat-pedal', name: 'Hi-Hat (Pedal)', category: 'cymbal' },
-  { id: 'tom-high', name: 'High Tom', category: 'drum' },
-  { id: 'tom-mid', name: 'Mid Tom', category: 'drum' },
-  { id: 'tom-low', name: 'Low Tom', category: 'drum' },
-  { id: 'crash', name: 'Crash', category: 'cymbal' },
-  { id: 'ride', name: 'Ride', category: 'cymbal' },
+  { id: 'kick', name: 'Kick' },
+  { id: 'snare', name: 'Snare' },
+  { id: 'hihat-closed', name: 'Hi-Hat (Closed)' },
+  { id: 'hihat-open', name: 'Hi-Hat (Open)' },
+  { id: 'hihat-pedal', name: 'Hi-Hat (Pedal)' },
+  { id: 'tom-high', name: 'High Tom' },
+  { id: 'tom-mid', name: 'Mid Tom' },
+  { id: 'tom-low', name: 'Low Tom' },
+  { id: 'crash', name: 'Crash' },
+  { id: 'ride', name: 'Ride' },
 ];
 
 export const GM_DRUM_MAP: DrumMap = {
@@ -67,38 +67,9 @@ export function getPresetMap(preset: DrumMapPreset): DrumMap {
   }
 }
 
-export function lookupPiece(
-  map: DrumMap,
-  midiNote: number
-): DrumPieceId | undefined {
-  return map.noteToPiece.get(midiNote);
-}
-
-export function createCustomMap(
-  basePreset: DrumMapPreset,
-  overrides: Map<number, DrumPieceId>
-): DrumMap {
-  const base = getPresetMap(basePreset);
-  const merged = new Map<number, DrumPieceId>(base.noteToPiece);
-
-  for (const [note, piece] of overrides) {
-    merged.set(note, piece);
-  }
-
-  return { name: 'Custom', noteToPiece: merged };
-}
-
 interface SerializedDrumMap {
   name: string;
   noteToPiece: Record<string, DrumPieceId>;
-}
-
-export function serializeMap(map: DrumMap): SerializedDrumMap {
-  const entries: Record<string, DrumPieceId> = {};
-  for (const [note, piece] of map.noteToPiece) {
-    entries[String(note)] = piece;
-  }
-  return { name: map.name, noteToPiece: entries };
 }
 
 export function deserializeMap(data: unknown): DrumMap {

@@ -62,8 +62,10 @@ const statusNote = document.getElementById('device-name');
 const lastHit = document.getElementById('last-hit');
 const settingsRoot = document.getElementById('settings-root');
 const kitFrame = kitContainer?.parentElement;
+/** Header toolbar: device status, latency, Customize, Settings. */
+const toolbar = document.getElementById('toolbar');
 
-if (!app || !kitContainer || !kitFrame || !deviceOverlay || !statusPill || !statusNote || !lastHit || !settingsRoot) {
+if (!app || !kitContainer || !kitFrame || !deviceOverlay || !statusPill || !statusNote || !lastHit || !settingsRoot || !toolbar) {
 	throw new Error('Missing required DOM elements for DrumCompanion.');
 }
 
@@ -81,12 +83,11 @@ let nativeStatus: 'ready' | 'missing' | 'unsupported' = 'missing';
 
 // Live pad-to-sound latency readout in the header toolbar (next to the device status).
 const latencyMeter = new LatencyMeter();
-const toolbarEl = document.getElementById('toolbar');
-const latencyChip = toolbarEl ? new LatencyChip(toolbarEl) : null;
+const latencyChip = new LatencyChip(toolbar);
 let latencyFrame = 0;
 const recordLatency = (midiTimestamp: number): void => {
 	latencyMeter.record(performance.now() - midiTimestamp, engines.audio.outputLatencyMs());
-	if (latencyFrame || !latencyChip) return;
+	if (latencyFrame) return;
 	latencyFrame = requestAnimationFrame(() => {
 		latencyFrame = 0;
 		latencyChip.show(latencyMeter.estimate());
@@ -209,7 +210,7 @@ const saveSoundSettingsSoon = (): void => {
 
 const resetLatency = (): void => {
 	latencyMeter.reset();
-	latencyChip?.show(null);
+	latencyChip.show(null);
 };
 
 const engines = new EngineController({
@@ -296,12 +297,12 @@ window.addEventListener('beforeunload', flushLook);
 const setupCustomizer = (
 	look: KitLook,
 	storedPresets: { failed: boolean; value?: unknown },
-	settings: SettingsPanel,
-): void => {
+): KitCustomizer => {
 	const assessed = assessStoredPresets(storedPresets);
 	let pendingBackup: unknown = assessed.backup;
 	const customizer = new KitCustomizer({
 		root: settingsRoot,
+		toggleHost: toolbar,
 		canvasHost: kitContainer,
 		scene,
 		look,
@@ -318,8 +319,7 @@ const setupCustomizer = (
 	});
 	if (assessed.status === 'load-failed') customizer.setPresetsLocked('Saved looks could not be loaded.');
 	else if (assessed.status === 'partial') customizer.setPresetsNotice('Some saved looks could not be read; a backup was kept.');
-	customizer.onOpen(() => settings.close());
-	settings.onOpen(() => customizer.close());
+	return customizer;
 };
 
 // --- Hits ---
@@ -486,12 +486,10 @@ const init = async (): Promise<void> => {
 	if (activeProfile && JSON.stringify(activeProfile.padMap) !== JSON.stringify(serializePadMap(padMap))) {
 		profilesPanel.setModified(true);
 	}
-	const settings = new SettingsPanel(settingsRoot, deviceSelector, soundContainer, mappingEditor, profilesContainer);
-	setupCustomizer(look, storedLookPresets, settings);
-	// One header toolbar: device status, Customize, Settings.
-	const toolbar = document.getElementById('toolbar');
-	const toolbarButtons = [settingsRoot.querySelector('.kc-toggle'), settingsRoot.querySelector('.settings-toggle')];
-	for (const button of toolbarButtons) if (toolbar && button) toolbar.appendChild(button);
+	const customizer = setupCustomizer(look, storedLookPresets);
+	const settings = new SettingsPanel(settingsRoot, deviceSelector, soundContainer, mappingEditor, profilesContainer, toolbar);
+	customizer.onOpen(() => settings.close());
+	settings.onOpen(() => customizer.close());
 
 	setupOverlay.onComplete((map) => {
 		setPadMap(map, true);

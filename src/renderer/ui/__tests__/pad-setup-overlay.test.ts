@@ -31,13 +31,13 @@ describe('PadSetupOverlay', () => {
     expect(btn(root, 'Skip')).toBeDefined();
   });
 
-  it('calls onHighlight with hihat-closed for hi-hat steps', () => {
+  it('calls onHighlight with hihat for hi-hat steps', () => {
     const { root, onHighlight, overlay } = make();
     expect(onHighlight).toHaveBeenLastCalledWith('kick');
     overlay.handleNote(36);
     overlay.handleNote(38);
     btn(root, 'Skip')!.click();
-    expect(onHighlight).toHaveBeenLastCalledWith('hihat-closed');
+    expect(onHighlight).toHaveBeenLastCalledWith('hihat');
   });
 
   it('shows conflict warning and Use anyway', () => {

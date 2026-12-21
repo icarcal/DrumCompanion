@@ -1,4 +1,5 @@
 import type { KitLook } from '../../scene/kit-look';
+import { button, el } from '../dom';
 
 /**
  * Small DOM builders for the Customize kit drawer. Every control registers a `sync` so the
@@ -18,13 +19,6 @@ export interface Ctx {
   sync: (fn: (look: KitLook) => void) => void;
 }
 
-export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (className) e.className = className;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
-
 export function section(title: string, hint?: string): HTMLElement {
   const s = el('section', 'kc-section');
   s.appendChild(el('h3', 'kc-section-title', title));
@@ -38,14 +32,6 @@ function row(label: string, control: HTMLElement, field: string): HTMLElement {
   const l = el('span', 'kc-label', label);
   r.append(l, control);
   return r;
-}
-
-export function button(className: string, label: string, onClick: () => void, title?: string): HTMLButtonElement {
-  const b = el('button', className, label);
-  b.type = 'button';
-  if (title) b.title = title;
-  b.addEventListener('click', onClick);
-  return b;
 }
 
 /** A color swatch + hex readout. Live on `input`, closes the undo step on `change`. */

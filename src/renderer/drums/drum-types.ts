@@ -16,7 +16,6 @@ export type DrumPieceId = (typeof DRUM_PIECE_IDS)[number];
 export interface DrumPieceDefinition {
   id: DrumPieceId;
   name: string;
-  category: 'drum' | 'cymbal';
 }
 
 export interface DrumMap {

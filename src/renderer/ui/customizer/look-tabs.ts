@@ -26,7 +26,8 @@ import {
   type ShellLook,
   type SnareShell,
 } from '../../scene/kit-look';
-import { button, colorField, el, section, segmented, slider, textField, toggle, type Ctx } from './controls';
+import { colorField, section, segmented, slider, textField, toggle, type Ctx } from './controls';
+import { button, el } from '../dom';
 
 export const PIECE_NAMES: Record<LayoutPiece, string> = {
   kick: 'Kick',

@@ -5,9 +5,9 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { DrumPieceId } from '../drums/drum-types';
-import { createMaterials, tuneEnv, type KitMaterials } from './materials';
+import { createMaterials, tuneEnv } from './materials';
 import { KitBuilder, HIHAT_BOTTOM_Y, type LayoutRigs, type PieceRigs } from './kit-builders';
-import { LookApplier, type LookLights } from './look-apply';
+import { LIGHT_BASE, LookApplier, type LookLights } from './look-apply';
 import { DEFAULT_LOOK, parseKitLook, type KitLook, type LayoutPiece } from './kit-look';
 import { hitMotion, stepMotion } from './hit-motion';
 import { visualFor, type VisualPiece } from './visual-piece';
@@ -24,29 +24,23 @@ const PAINT_INTERVAL_MS = 50;
 type DimmableMaterial = THREE.MeshStandardMaterial & { userData: { baseColor?: THREE.Color } };
 
 /**
- * The 3D stage: a realistic, mirrored, low-glow drum kit seen from the front.
+ * The 3D stage: a realistic, low-glow drum kit seen from the drummer's side.
  * Ported from docs/superpowers/specs/assets/kit-3d-stage-mockup.html.
  */
 export class StageScene {
   private renderer: THREE.WebGLRenderer | null = null;
   private composer: EffectComposer | null = null;
   private controls: OrbitControls | null = null;
-  private observer: ResizeObserver | null = null;
-  private pmrem: THREE.PMREMGenerator | null = null;
-  private envTarget: THREE.WebGLRenderTarget | null = null;
-  private materials: KitMaterials | null = null;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
   private pieces: PieceRigs = {};
   /** Materials per owner ('stage' for stands and hardware), for dimming. */
   private readonly owners = new Map<string, DimmableMaterial[]>();
-  /** Shared materials replaced by per-owner clones; disposed in destroy(). */
-  private readonly replaced = new Set<THREE.Material>();
   private spot: THREE.SpotLight | null = null;
   private hihatGap = HIHAT_GAP_DEFAULT;
   private hihatTarget = HIHAT_GAP_DEFAULT;
   private lastTime = 0;
-  private highlighted: DrumPieceId | null = null;
+  private highlighted: VisualPiece | null = null;
   private layouts: LayoutRigs = {};
   private lights: LookLights | null = null;
   private applier: LookApplier | null = null;
@@ -76,11 +70,9 @@ export class StageScene {
     const { scene, camera } = this;
     scene.background = new THREE.Color(0x040406);
     scene.fog = new THREE.FogExp2(0x040406, 0.055);
-    this.pmrem = new THREE.PMREMGenerator(renderer);
     const room = new RoomEnvironment();
-    this.envTarget = this.pmrem.fromScene(room, 0.04);
+    scene.environment = new THREE.PMREMGenerator(renderer).fromScene(room, 0.04).texture;
     room.dispose();
-    scene.environment = this.envTarget.texture;
     // Retuned for three 0.187 + RoomEnvironment only (mockup: 0.6 with an HDRI on r160).
     scene.environmentIntensity = 0.35;
 
@@ -97,8 +89,7 @@ export class StageScene {
     controls.enablePan = false;
 
     this.addLights();
-    this.materials = createMaterials();
-    const builder = new KitBuilder(scene, this.materials);
+    const builder = new KitBuilder(scene, createMaterials());
     builder.floorAndRug();
     builder.kit(this.hihatGap);
     this.pieces = builder.pieces;
@@ -116,8 +107,7 @@ export class StageScene {
     // No bloom: on three 0.187 even strength 0.03 haloed the heads and chrome and put a red blob on the ride.
     composer.addPass(new OutputPass());
 
-    this.observer = new ResizeObserver(() => this.resize());
-    this.observer.observe(this.container);
+    new ResizeObserver(() => this.resize()).observe(this.container);
     this.resize();
     this.lastTime = performance.now();
     renderer.setAnimationLoop(() => this.frame());
@@ -145,11 +135,6 @@ export class StageScene {
     this.lookDirty = true;
   }
 
-  /** The look currently shown (or queued), as a validated copy. */
-  getLook(): KitLook {
-    return parseKitLook(this.look);
-  }
-
   /** The layout piece (kick, crash, ride, ...) under a viewport point, or null. Hidden pieces are skipped. */
   pickPiece(clientX: number, clientY: number): LayoutPiece | null {
     const renderer = this.renderer;
@@ -172,15 +157,14 @@ export class StageScene {
   }
 
   /** Keeps one piece at full strength and dims the rest to 70%; null restores everything. */
-  highlight(piece: DrumPieceId | null): void {
+  highlight(piece: VisualPiece | null): void {
     this.highlighted = piece;
-    const target: VisualPiece | null = piece ? visualFor(piece) : null;
     for (const [owner, mats] of this.owners) {
-      const k = target === null || owner === target ? 1 : DIM;
+      const k = piece === null || owner === piece ? 1 : DIM;
       for (const m of mats) m.color.copy(m.userData.baseColor as THREE.Color).multiplyScalar(k);
     }
     const spot = this.spot;
-    const rig = target ? this.pieces[target] : undefined;
+    const rig = piece ? this.pieces[piece] : undefined;
     if (!spot) return;
     spot.visible = !!rig;
     if (rig) {
@@ -189,65 +173,23 @@ export class StageScene {
     }
   }
 
-  destroy(): void {
-    const renderer = this.renderer;
-    if (!renderer) return;
-    renderer.setAnimationLoop(null);
-    this.applier?.dispose();
-    this.observer?.disconnect();
-    this.controls?.dispose();
-    const geometries = new Set<THREE.BufferGeometry>();
-    // Base materials (some are only ever cloned) plus the shared ones swapped out by splitMaterialsByOwner.
-    const materials = new Set<THREE.Material>([...Object.values(this.materials ?? {}), ...this.replaced]);
-    this.scene.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      geometries.add(mesh.geometry);
-      for (const m of ([] as THREE.Material[]).concat(mesh.material)) materials.add(m);
-    });
-    const textures = new Set<THREE.Texture>();
-    for (const m of materials) {
-      for (const value of Object.values(m)) if ((value as THREE.Texture)?.isTexture) textures.add(value as THREE.Texture);
-      m.dispose();
-    }
-    geometries.forEach((g) => g.dispose());
-    textures.forEach((t) => t.dispose());
-    this.envTarget?.dispose();
-    this.scene.traverse((o) => (o as THREE.SpotLight).shadow?.dispose?.());
-    this.pmrem?.dispose();
-    this.composer?.passes.forEach((p) => p.dispose());
-    this.composer?.dispose();
-    renderer.forceContextLoss();
-    renderer.dispose();
-    renderer.domElement.remove();
-    this.scene.clear();
-    this.renderer = this.composer = this.controls = this.observer = this.pmrem = this.spot = null;
-    this.envTarget = this.materials = null;
-    this.scene.environment = null;
-    this.pieces = {};
-    this.layouts = {};
-    this.lights = this.applier = null;
-    this.owners.clear();
-    this.replaced.clear();
-  }
-
   private addLights(): void {
     const { scene } = this;
-    const hemi = new THREE.HemisphereLight(0x8a90b0, 0x120a06, 0.15);
+    const hemi = new THREE.HemisphereLight(0x8a90b0, 0x120a06, LIGHT_BASE.hemi);
     scene.add(hemi);
     // Intensities retuned for three 0.187 (mockup: key 200, fill 60, rims 110/80) so heads don't clip.
-    const key = new THREE.SpotLight(0xffe6c8, 70, 22, 0.42, 0.55, 1.5);
+    const key = new THREE.SpotLight(0xffe6c8, LIGHT_BASE.key, 22, 0.42, 0.55, 1.5);
     key.position.set(1.8, 7.5, 4.2);
     key.target.position.set(0, 0.9, 0);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
     key.shadow.bias = -0.0003;
     key.shadow.radius = 4;
-    const fill = new THREE.SpotLight(0xcfd8ff, 25, 20, 0.6, 0.8, 1.5);
+    const fill = new THREE.SpotLight(0xcfd8ff, LIGHT_BASE.fill, 20, 0.6, 0.8, 1.5);
     fill.position.set(-4, 3, 5);
-    const rimL = new THREE.SpotLight(0x4f5dff, 70, 20, 0.5, 0.5, 1.4);
+    const rimL = new THREE.SpotLight(0x4f5dff, LIGHT_BASE.rimL, 20, 0.5, 0.5, 1.4);
     rimL.position.set(-4.5, 5, -3.5);
-    const rimR = new THREE.SpotLight(0xff2f5e, 50, 20, 0.5, 0.5, 1.4);
+    const rimR = new THREE.SpotLight(0xff2f5e, LIGHT_BASE.rimR, 20, 0.5, 0.5, 1.4);
     rimR.position.set(4.5, 5, -3.5);
     for (const l of [fill, rimL, rimR]) l.target.position.set(0, 1, 0);
     // Optional highlight light: subtle and warm, off until highlight() picks a piece.
@@ -257,8 +199,8 @@ export class StageScene {
     this.spot = spot;
     for (const l of [key, fill, rimL, rimR, spot]) scene.add(l, l.target);
     // visible light beams (stage haze)
-    const beamL = this.beam(new THREE.Vector3(-4.5, 6.5, -3.5), new THREE.Vector3(-0.4, 0, 0.2), 0x4f5dff, 1.6, 0.06);
-    const beamR = this.beam(new THREE.Vector3(4.5, 6.5, -3.5), new THREE.Vector3(0.4, 0, 0.2), 0xff2f5e, 1.6, 0.05);
+    const beamL = this.beam(new THREE.Vector3(-4.5, 6.5, -3.5), new THREE.Vector3(-0.4, 0, 0.2), 0x4f5dff, 1.6, LIGHT_BASE.beamL);
+    const beamR = this.beam(new THREE.Vector3(4.5, 6.5, -3.5), new THREE.Vector3(0.4, 0, 0.2), 0xff2f5e, 1.6, LIGHT_BASE.beamR);
     this.beam(new THREE.Vector3(1.8, 8, 4.2), new THREE.Vector3(0, 0, 0.3), 0xffe6c8, 2.0, 0.02);
     this.lights = { hemi, key, fill, rimL, rimR, beamL, beamR };
   }
@@ -310,7 +252,6 @@ export class StageScene {
         mat = byOwner.get(original) ?? (original.clone() as DimmableMaterial);
         byOwner.set(original, mat);
         mesh.material = mat;
-        this.replaced.add(original);
       }
       if (!mat.userData.baseColor) {
         mat.userData.baseColor = mat.color.clone();

@@ -1,5 +1,6 @@
 import { DEFAULT_LOOK, LAYOUT_LIMITS, LAYOUT_PIECES, SHELL_DRUMS, type KitLook, type LayoutPiece, type ShellDrum } from '../../scene/kit-look';
-import { button, el, section, slider, toggle, type Ctx } from './controls';
+import { section, slider, toggle, type Ctx } from './controls';
+import { button, el } from '../dom';
 import { PIECE_NAMES, setCustomShell } from './look-tabs';
 
 const signed = (v: number, unit: string, k = 100): string => {

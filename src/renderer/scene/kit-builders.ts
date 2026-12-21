@@ -35,7 +35,6 @@ export interface HihatRig {
   kind: 'hihat';
   group: THREE.Group;
   top: THREE.Mesh;
-  bottom: THREE.Mesh;
   baseRot: THREE.Euler;
   mats: THREE.MeshStandardMaterial[];
   motion: MotionState;
@@ -255,7 +254,7 @@ export class KitBuilder {
     this.tripod(x, z, y - 0.07, 0.38, 0.4);
     this.rod(V(x, y - 0.07, z), V(x, y + 0.3, z), 0.006);
     this.hihatPedal(x, z);
-    this.pieces.hihat = { kind: 'hihat', group: pivot, top: topC, bottom: botC, baseRot: pivot.rotation.clone(), mats: [topC.material, botC.material], motion: restingMotion() };
+    this.pieces.hihat = { kind: 'hihat', group: pivot, top: topC, baseRot: pivot.rotation.clone(), mats: [topC.material, botC.material], motion: restingMotion() };
     tagPiece(pivot, 'hihat');
   }
 

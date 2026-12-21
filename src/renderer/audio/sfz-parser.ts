@@ -37,9 +37,8 @@ function toRegion(ops: Opcodes, defaultPath: string): SfzRegion | null {
   for (const [name, value] of Object.entries(ops)) {
     if (/^locc\d+$/.test(name) && num(value, 0) > 0) return null;
   }
-  const key = ops.key !== undefined ? parseKey(ops.key) : NaN;
-  const lo = ops.lokey !== undefined ? parseKey(ops.lokey) : key;
-  const hi = ops.hikey !== undefined ? parseKey(ops.hikey) : key;
+  const lo = ops.lokey !== undefined ? parseKey(ops.lokey) : NaN;
+  const hi = ops.hikey !== undefined ? parseKey(ops.hikey) : NaN;
   const loKey = Number.isNaN(lo) ? 0 : lo;
   const hiKey = Number.isNaN(hi) ? 127 : hi;
   return {

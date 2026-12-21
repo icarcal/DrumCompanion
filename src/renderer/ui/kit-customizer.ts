@@ -1,7 +1,7 @@
 import { DEFAULT_LOOK, parseKitLook, type KitLook, type LayoutPiece } from '../scene/kit-look';
-import type { DrumPieceId } from '../drums/drum-types';
 import type { UserLookPreset } from '../looks/look-presets-store';
-import { el, type Ctx } from './customizer/controls';
+import type { Ctx } from './customizer/controls';
+import { el } from './dom';
 import { drumsTab, hardwareTab, headsTab, logoTab, stageTab } from './customizer/look-tabs';
 import { layoutTab } from './customizer/layout-tab';
 import { PresetsTab } from './customizer/presets-tab';
@@ -11,12 +11,14 @@ import { LookHistory } from './customizer/look-history';
 export interface CustomizerScene {
   applyLook(look: KitLook): void;
   pickPiece(clientX: number, clientY: number): LayoutPiece | null;
-  highlight(piece: DrumPieceId | null): void;
+  highlight(piece: LayoutPiece | null): void;
 }
 
 export interface KitCustomizerOptions {
-  /** Where the toggle button and the drawer are mounted. */
+  /** Where the drawer is mounted. */
   root: HTMLElement;
+  /** Where the toggle button goes (the header toolbar in the app); defaults to `root`. */
+  toggleHost?: HTMLElement;
   /** The 3D view: clicks on it select pieces while the drawer is open, and never close it. */
   canvasHost: HTMLElement;
   scene: CustomizerScene;
@@ -47,9 +49,6 @@ const UNDO_ICON =
 const RESET_ICON =
   '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg>';
 
-/** The scene's highlight works on drum pieces: the hi-hat is any hi-hat id. */
-const highlightId = (p: LayoutPiece): DrumPieceId => (p === 'hihat' ? 'hihat-closed' : p);
-
 /** The "Customize kit" drawer: edits the KitLook live on the 3D stage. */
 export class KitCustomizer {
   private look: KitLook;
@@ -68,7 +67,7 @@ export class KitCustomizer {
   /** A piece the user picked (canvas or list); highlighted while the drawer is open. */
   private focused: LayoutPiece | null = null;
   /** What was last passed to scene.highlight. */
-  private highlighted: DrumPieceId | null = null;
+  private highlighted: LayoutPiece | null = null;
   private open = false;
   private down: { x: number; y: number } | null = null;
   private lookCb: ((look: KitLook) => void) | null = null;
@@ -117,7 +116,8 @@ export class KitCustomizer {
     }
     this.body = el('div', 'kc-body');
     this.drawer.append(header, nav, this.body);
-    opts.root.append(this.toggleBtn, this.drawer);
+    (opts.toggleHost ?? opts.root).append(this.toggleBtn);
+    opts.root.append(this.drawer);
     this.renderTab();
 
     document.addEventListener('pointerdown', this.onOutside);
@@ -279,7 +279,7 @@ export class KitCustomizer {
   private updateHighlight(): void {
     const p = this.open ? this.focused : null;
     // A hidden piece is not highlighted (there is nothing to see), and the rest are not dimmed for it.
-    const target = p && this.look.layout[p].visible ? highlightId(p) : null;
+    const target = p && this.look.layout[p].visible ? p : null;
     if (target === this.highlighted) return;
     this.highlighted = target;
     this.scene.highlight(target);

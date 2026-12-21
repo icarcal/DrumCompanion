@@ -29,7 +29,7 @@ export interface LookLights {
 }
 
 /** Light intensities and beam opacities at brightness 1 (the approved, retuned-for-0.187 values). */
-const BASE = { hemi: 0.15, key: 70, fill: 25, rimL: 70, rimR: 50, beamL: 0.06, beamR: 0.05 };
+export const LIGHT_BASE = { hemi: 0.15, key: 70, fill: 25, rimL: 70, rimR: 50, beamL: 0.06, beamR: 0.05 };
 
 interface Surface { color: string; metalness: number; roughness: number; clearcoat: number; clearcoatRoughness: number }
 
@@ -125,7 +125,7 @@ export class LookApplier {
     const head = HEAD[look.heads.type];
     const headTex = this.tex(headKey(look.heads.type, look.heads.color), () => headTexture(look.heads.type, look.heads.color));
     for (const { mat } of this.entries('head')) {
-      this.setMap(mat, headTex === undefined ? mat.map : headTex);
+      this.setMap(mat, headTex);
       setColor(mat, '#ffffff');
       mat.roughness = head.roughness;
       mat.bumpScale = head.bumpScale;
@@ -137,14 +137,14 @@ export class LookApplier {
 
     const logoTex = this.tex(logoKey(look.kickLogo), () => logoTexture(look.kickLogo));
     for (const { mat } of this.entries('kickFront')) {
-      this.setMap(mat, logoTex === undefined ? mat.map : logoTex);
+      this.setMap(mat, logoTex);
       setColor(mat, '#ffffff');
     }
 
     const cym = CYMBAL[look.cymbals.tone];
     const cymTex = this.tex(cymbalKey(look.cymbals.tone, look.cymbals.tint), () => cymbalTexture(look.cymbals.tone, look.cymbals.tint));
     for (const { mat } of this.entries('bronze')) {
-      this.setMap(mat, cymTex === undefined ? mat.map : cymTex);
+      this.setMap(mat, cymTex);
       setColor(mat, '#ffffff');
       mat.metalness = cym.metalness;
       mat.roughness = cym.roughness;
@@ -159,26 +159,17 @@ export class LookApplier {
     return { complete: this.complete, painted: this.painted };
   }
 
-  dispose(): void {
-    this.cache.disposeAll();
-  }
-
-  /** Number of cached canvas textures (for leak checks). */
-  get textureCount(): number {
-    return this.cache.size;
-  }
-
   private applyStage(look: KitLook): void {
     const st = look.stage;
     const floorTex = this.tex(floorKey(st.floor), () => floorTexture(st.floor));
     for (const { mat } of this.entries('floor')) {
-      this.setMap(mat, floorTex === undefined ? mat.map : floorTex);
+      this.setMap(mat, floorTex);
       mat.roughness = FLOOR_ROUGHNESS[st.floor];
     }
     if (this.rug) this.rug.visible = st.rugPattern !== 'none';
     if (st.rugPattern !== 'none') {
       const rugTex = this.tex(rugKey(st.rugColor, st.rugPattern), () => rugTexture(st.rugColor, st.rugPattern));
-      for (const { mat } of this.entries('rug')) this.setMap(mat, rugTex === undefined ? mat.map : rugTex);
+      for (const { mat } of this.entries('rug')) this.setMap(mat, rugTex);
     }
     const { scene, lights: L } = this;
     if (scene.background instanceof THREE.Color) scene.background.set(st.background);
@@ -188,13 +179,13 @@ export class LookApplier {
     (L.beamL.uniforms.color.value as THREE.Color).set(st.lightLeft);
     (L.beamR.uniforms.color.value as THREE.Color).set(st.lightRight);
     const b = st.brightness;
-    L.hemi.intensity = BASE.hemi * b;
-    L.key.intensity = BASE.key * b;
-    L.fill.intensity = BASE.fill * b;
-    L.rimL.intensity = BASE.rimL * b;
-    L.rimR.intensity = BASE.rimR * b;
-    L.beamL.uniforms.opacity.value = BASE.beamL * b;
-    L.beamR.uniforms.opacity.value = BASE.beamR * b;
+    L.hemi.intensity = LIGHT_BASE.hemi * b;
+    L.key.intensity = LIGHT_BASE.key * b;
+    L.fill.intensity = LIGHT_BASE.fill * b;
+    L.rimL.intensity = LIGHT_BASE.rimL * b;
+    L.rimR.intensity = LIGHT_BASE.rimR * b;
+    L.beamL.uniforms.opacity.value = LIGHT_BASE.beamL * b;
+    L.beamR.uniforms.opacity.value = LIGHT_BASE.beamR * b;
   }
 
   private applyLayout(look: KitLook): void {
@@ -224,7 +215,9 @@ export class LookApplier {
     return this.cache.get(key, make);
   }
 
-  private setMap(mat: Mat, tex: THREE.Texture | null): void {
+  /** undefined = not painted yet: keep the current map. */
+  private setMap(mat: Mat, tex: THREE.Texture | null | undefined): void {
+    if (tex === undefined) return;
     // Toggling a map on or off changes the shader program.
     if (!!mat.map !== !!tex) mat.needsUpdate = true;
     mat.map = tex;

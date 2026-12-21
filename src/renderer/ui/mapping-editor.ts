@@ -1,17 +1,15 @@
 import type { DrumMap, DrumPieceId, DrumMapPreset } from '../drums/drum-types';
 import { DRUM_PIECES, getPresetMap } from '../drums/drum-map';
+import { option } from './dom';
 
 export class MappingEditor {
-  private container: HTMLElement;
   private currentMap: DrumMap;
-  private midiLearnActive: boolean = false;
   private midiLearnTarget: DrumPieceId | null = null;
   private editorRoot: HTMLElement | null = null;
   private presetSelect: HTMLSelectElement | null = null;
   private onChangeCallback: ((map: DrumMap) => void) | null = null;
 
-  constructor(container: HTMLElement, initialMap: DrumMap) {
-    this.container = container;
+  constructor(readonly element: HTMLElement, initialMap: DrumMap) {
     this.currentMap = this.cloneMap(initialMap);
   }
 
@@ -47,10 +45,7 @@ export class MappingEditor {
     ];
 
     for (const preset of presets) {
-      const option = document.createElement('option');
-      option.value = preset.value;
-      option.textContent = preset.label;
-      presetSelect.appendChild(option);
+      presetSelect.appendChild(option(preset.value, preset.label));
     }
 
     this.presetSelect = presetSelect;
@@ -114,7 +109,7 @@ export class MappingEditor {
 
     table.appendChild(tbody);
     this.editorRoot.appendChild(table);
-    this.container.appendChild(this.editorRoot);
+    this.element.appendChild(this.editorRoot);
   }
 
   private getNotesForPiece(pieceId: DrumPieceId): string {
@@ -150,7 +145,6 @@ export class MappingEditor {
     // Clear any previous learn state
     this.clearLearnHighlight();
 
-    this.midiLearnActive = true;
     this.midiLearnTarget = pieceId;
 
     // Highlight the target row
@@ -166,7 +160,7 @@ export class MappingEditor {
   }
 
   handleMidiNote(note: number): void {
-    if (!this.midiLearnActive || !this.midiLearnTarget) {
+    if (!this.midiLearnTarget) {
       return;
     }
 
@@ -174,8 +168,6 @@ export class MappingEditor {
     this.currentMap.noteToPiece.set(note, this.midiLearnTarget);
     this.currentMap.name = 'Custom';
 
-    // Deactivate MIDI Learn
-    this.midiLearnActive = false;
     this.midiLearnTarget = null;
     this.clearLearnHighlight();
 
@@ -228,7 +220,6 @@ export class MappingEditor {
   destroy(): void {
     this.cleanupDOM();
     this.onChangeCallback = null;
-    this.midiLearnActive = false;
     this.midiLearnTarget = null;
   }
 
@@ -239,9 +230,6 @@ export class MappingEditor {
     }
     if (name.includes('general')) {
       return 'gm';
-    }
-    if (name.includes('custom')) {
-      return 'custom';
     }
     return 'custom';
   }

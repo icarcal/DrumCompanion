@@ -114,21 +114,9 @@ describe('DeviceSelector', () => {
       { id: 'dev-1', name: 'Roland TD-17', manufacturer: 'Roland', state: 'connected' },
     ];
     selector.updateDevices(devices);
-    selector.setSelectedDeviceId('dev-1');
+    container.querySelector('select')!.value = 'dev-1';
 
     expect(selector.getSelectedDeviceId()).toBe('dev-1');
-  });
-
-  it('setSelectedDeviceId sets the select value', () => {
-    const devices: MIDIDeviceInfo[] = [
-      { id: 'dev-1', name: 'Roland TD-17', manufacturer: 'Roland', state: 'connected' },
-      { id: 'dev-2', name: 'Alesis Nitro', manufacturer: 'Alesis', state: 'connected' },
-    ];
-    selector.updateDevices(devices);
-    selector.setSelectedDeviceId('dev-2');
-
-    const selectEl = container.querySelector('select')!;
-    expect(selectEl.value).toBe('dev-2');
   });
 
   it('restores last used device on initialization', async () => {
@@ -187,7 +175,7 @@ describe('DeviceSelector', () => {
       { id: 'dev-2', name: 'DTX Drums', manufacturer: 'Yamaha', state: 'connected' },
     ];
     selector.updateDevices(devices);
-    selector.setSelectedDeviceId('dev-2');
+    container.querySelector('select')!.value = 'dev-2';
 
     selector.updateDevices(devices);
 
