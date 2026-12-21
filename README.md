@@ -142,11 +142,21 @@ The English text is the lookup key, so new text in the code needs an entry in ev
 
 - `npm start` - Run the Electron app in development mode
 - `npm test` - Run the Jest test suite
-- `npm run fetch-kits` - Download the free drum sample kits into `kits/`
+- `npm run fetch-kits` - Download the free drum sample kits into `kits/` (add kit ids to get only those: `npm run fetch-kits -- avl-black-pearl`)
 - `npm run build:engine` - Build the native low-latency audio engine (Windows, needs `tools/zig`) and run its self-test
 - `npm run package` - Package the app
 - `npm run make` - Build the Windows installer and the portable zip into `out/make/` (needs `npm run fetch-kits` first)
 - `python scripts/make-icon.py` - Redraw the app icon in `assets/` (needs Pillow)
+
+## Releasing
+
+Pushing a version tag builds the installer and the zip on GitHub and publishes them as a release (`.github/workflows/release.yml`):
+
+1. Optional: write the release notes in `docs/releases/vX.Y.Z.md`. Without that file, GitHub lists the changes.
+2. Commit everything, then run `npm version X.Y.Z` (or `patch`, `minor`). It updates `package.json`, commits and tags.
+3. `git push --follow-tags`
+
+The release is only published if the type check, the tests and the build pass. To try the build without publishing, run the **Release** workflow by hand from the Actions tab.
 
 ## Audio engine (Settings → Sound)
 

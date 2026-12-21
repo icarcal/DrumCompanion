@@ -1,0 +1,104 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ZIG_VERSION: 0.17.1
+  ZIG_SHA256: b03f477a1943673e02aca0f570e8030dffd536ce1f45cbc4d3326ec31159562e
+  BUNDLED_KITS: avl-black-pearl avl-red-zeppelin avl-blonde-bop
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Tag matches the version in package.json
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json ($version)"
+            exit 1
+          fi
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm test
+
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/cache@v6
+        with:
+          path: kits
+          key: kits-${{ hashFiles('scripts/kits.json') }}
+      - name: Install Zig
+        shell: pwsh
+        run: |
+          $name = "zig-x86_64-windows-$env:ZIG_VERSION"
+          $zip = "$env:RUNNER_TEMP\zig.zip"
+          curl.exe -fsSL --retry 3 -o $zip "https://ziglang.org/download/$env:ZIG_VERSION/$name.zip"
+          if ($LASTEXITCODE -ne 0) { throw 'Zig download failed' }
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:ZIG_SHA256) { throw 'Zig checksum does not match' }
+          Expand-Archive $zip $env:RUNNER_TEMP
+          New-Item -ItemType Directory tools -Force | Out-Null
+          Move-Item "$env:RUNNER_TEMP\$name" tools\zig
+      - run: npm ci
+      - name: Download the bundled drum kits
+        shell: bash
+        run: npm run fetch-kits -- $BUNDLED_KITS
+      - run: npm run make
+      - name: Collect the installer and the zip
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test -f out/DrumCompanion-win32-x64/resources/drum-engine.exe
+          mkdir release
+          cp "out/make/squirrel.windows/x64/DrumCompanion-$version Setup.exe" "release/DrumCompanion-$version.Setup.exe"
+          cp "out/make/zip/win32/x64/DrumCompanion-win32-x64-$version.zip" release/
+          ls -l release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: release
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          if [ -f "$notes" ]; then args=(--notes-file "$notes"); else args=(--generate-notes); fi
+          gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "DrumCompanion ${GITHUB_REF_NAME#v}" "${args[@]}"

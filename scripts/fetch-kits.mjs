@@ -9,7 +9,14 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const kitsDir = join(root, 'kits');
-const kits = JSON.parse(await readFile(join(root, 'scripts', 'kits.json'), 'utf8'));
+const allKits = JSON.parse(await readFile(join(root, 'scripts', 'kits.json'), 'utf8'));
+const wanted = process.argv.slice(2);
+const unknown = wanted.filter((id) => !allKits.some((kit) => kit.id === id));
+if (unknown.length > 0) {
+  console.error(`Unknown kit: ${unknown.join(', ')}. Available: ${allKits.map((kit) => kit.id).join(', ')}`);
+  process.exit(1);
+}
+const kits = wanted.length > 0 ? allKits.filter((kit) => wanted.includes(kit.id)) : allKits;
 
 const tarBin =
   process.platform === 'win32' && process.env.SystemRoot
