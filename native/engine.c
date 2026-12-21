@@ -33,11 +33,9 @@
 #include <math.h>
 #include <errno.h>
 
-#ifdef _WIN32
 #include <windows.h>
 #include <io.h>
 #include <fcntl.h>
-#endif
 #if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)
 #include <xmmintrin.h>
 #define HAVE_SSE_CSR 1
@@ -50,8 +48,8 @@
 #define ENGINE_RATE 48000u
 #define CHANNELS 2
 #define MAX_VOICES 64
-#define MAX_VOICES_PER_KEY 8      /* MAX_VOICES_PER_SOUND in audio-engine.ts */
-#define STEAL_FADE_MS 30.0f       /* VOICE_FADE_S in audio-engine.ts        */
+#define MAX_VOICES_PER_KEY 8      /* MAX_VOICES_PER_SOUND in sampler.ts */
+#define STEAL_FADE_MS 30.0f       /* VOICE_FADE_S in sampler.ts        */
 #define MASTER_RAMP_MS 10.0f
 #define MAX_SAMPLES 16384
 #define MAX_SAMPLE_FRAMES (ENGINE_RATE * 300u) /* 5 minutes */
@@ -153,7 +151,6 @@ typedef struct {
 typedef struct {
   Voice voices[MAX_VOICES];
   uint64_t serial;
-  uint32_t rate;
   float master;
   float masterTarget;
   float masterStep;
@@ -161,10 +158,9 @@ typedef struct {
   uint32_t seenKillGen; /* audio thread's copy of g_killGen */
 } Mixer;
 
-static void mixer_init(Mixer *m, uint32_t rate) {
+static void mixer_init(Mixer *m) {
   memset(m->voices, 0, sizeof m->voices);
   m->serial = 0;
-  m->rate = rate;
   m->master = m->masterTarget = 1.0f;
   m->masterStep = 0.0f;
   m->masterRampLeft = 0;
@@ -175,13 +171,30 @@ static void mixer_kill_all(Mixer *m) {
   for (int i = 0; i < MAX_VOICES; i++) m->voices[i].active = 0;
 }
 
-static void voice_fade(Mixer *m, Voice *v, float ms) {
-  float f = ms * (float)m->rate / 1000.0f;
+static void voice_fade(Voice *v, float ms) {
+  float f = ms * (float)ENGINE_RATE / 1000.0f;
   uint32_t n = f < 1.0f ? 1u : (uint32_t)(f + 0.5f);
   if (v->fading && n >= v->fadeLeft) return; /* never slow a fade down */
   v->fadeLeft = n;
   v->fadeStep = v->fade / (float)n;
   v->fading = 1;
+}
+
+/* Makes room for one more voice under `max` live ones by fading out the
+ * oldest. Counts only voices with this key, or all of them if key is NULL. */
+static void fade_oldest_over(Mixer *m, const int32_t *key, int max) {
+  for (;;) {
+    int live = 0;
+    Voice *oldest = NULL;
+    for (int i = 0; i < MAX_VOICES; i++) {
+      Voice *v = &m->voices[i];
+      if (!v->active || v->fading || (key && v->key != *key)) continue;
+      live++;
+      if (!oldest || v->serial < oldest->serial) oldest = v;
+    }
+    if (live < max) return;
+    voice_fade(oldest, STEAL_FADE_MS);
+  }
 }
 
 static void mixer_play(Mixer *m, int32_t sampleId, float gain, int32_t group, int32_t key) {
@@ -191,40 +204,11 @@ static void mixer_play(Mixer *m, int32_t sampleId, float gain, int32_t group, in
   uint32_t frames = atomic_load_explicit(&g_slots[sampleId].frames, memory_order_relaxed);
   uint32_t channels = atomic_load_explicit(&g_slots[sampleId].channels, memory_order_relaxed);
 
-  /* Per-key cap: like the Web Audio engine, once this key already has
-   * MAX_VOICES_PER_KEY live voices, fade the oldest ones out. */
-  int live = 0;
-  for (int i = 0; i < MAX_VOICES; i++) {
-    Voice *v = &m->voices[i];
-    if (v->active && !v->fading && v->key == key) live++;
-  }
-  while (live >= MAX_VOICES_PER_KEY) {
-    Voice *oldest = NULL;
-    for (int i = 0; i < MAX_VOICES; i++) {
-      Voice *v = &m->voices[i];
-      if (v->active && !v->fading && v->key == key && (!oldest || v->serial < oldest->serial)) oldest = v;
-    }
-    if (!oldest) break;
-    voice_fade(m, oldest, STEAL_FADE_MS);
-    live--;
-  }
-
-  /* Pool headroom: keep at most HEADROOM_LIVE live voices (counting the new
-   * one) by fading the oldest live voices over 30 ms. The pool then always
-   * holds fading voices, so a full pool only ever cuts a fading voice. */
-  int liveAll = 0;
-  for (int i = 0; i < MAX_VOICES; i++)
-    if (m->voices[i].active && !m->voices[i].fading) liveAll++;
-  while (liveAll + 1 > HEADROOM_LIVE) {
-    Voice *oldest = NULL;
-    for (int i = 0; i < MAX_VOICES; i++) {
-      Voice *v = &m->voices[i];
-      if (v->active && !v->fading && (!oldest || v->serial < oldest->serial)) oldest = v;
-    }
-    if (!oldest) break;
-    voice_fade(m, oldest, STEAL_FADE_MS);
-    liveAll--;
-  }
+  /* Per-key cap, like the Web Audio engine. */
+  fade_oldest_over(m, &key, MAX_VOICES_PER_KEY);
+  /* Pool headroom: the pool always holds fading voices, so a full pool only
+   * ever cuts a fading voice. */
+  fade_oldest_over(m, NULL, HEADROOM_LIVE);
 
   /* Slot: a free one; else the fading voice that is quietest now (gain *
    * fade); else the oldest voice (unreachable with the headroom above). */
@@ -262,12 +246,12 @@ static void mixer_choke(Mixer *m, int32_t group, float fadeMs) {
   if (group < 0) return; /* negative = no group */
   for (int i = 0; i < MAX_VOICES; i++) {
     Voice *v = &m->voices[i];
-    if (v->active && v->group == group) voice_fade(m, v, fadeMs);
+    if (v->active && v->group == group) voice_fade(v, fadeMs);
   }
 }
 
 static void mixer_master(Mixer *m, float gain) {
-  uint32_t n = (uint32_t)(MASTER_RAMP_MS * (float)m->rate / 1000.0f);
+  uint32_t n = (uint32_t)(MASTER_RAMP_MS * (float)ENGINE_RATE / 1000.0f);
   if (n < 1) n = 1;
   m->masterTarget = gain;
   m->masterStep = (gain - m->master) / (float)n;
@@ -389,20 +373,14 @@ static Sample g_owned[MAX_SAMPLES]; /* stdin thread's view; frees from here */
 static uint64_t g_totalBytes = 0;   /* decoded audio currently held */
 static uint64_t g_hotErrors = 0;    /* play/choke/master/line errors sent as events */
 
-#ifdef _WIN32
 static CRITICAL_SECTION g_outLock;
-#endif
 
 static void out_line(const char *s) {
-#ifdef _WIN32
   EnterCriticalSection(&g_outLock);
-#endif
   fputs(s, stdout);
   fputc('\n', stdout);
   fflush(stdout);
-#ifdef _WIN32
   LeaveCriticalSection(&g_outLock);
-#endif
 }
 
 /* Appends `s` JSON-escaped (without quotes) to buf. */
@@ -504,6 +482,19 @@ static void device_close(void) {
   atomic_store(&g_liveVoices, 0);
 }
 
+typedef struct { ma_uint32 period, periods, rate; double ms; } BufferInfo;
+
+/* The open device's own buffer; all zero when no device is open. */
+static BufferInfo buffer_info(void) {
+  BufferInfo b = {0};
+  if (!g_devOpen) return b;
+  b.period = g_dev.playback.internalPeriodSizeInFrames;
+  b.periods = g_dev.playback.internalPeriods;
+  b.rate = g_dev.playback.internalSampleRate;
+  if (b.rate) b.ms = 1000.0 * b.period * b.periods / b.rate;
+  return b;
+}
+
 static int audio_running(void) {
   return g_devOpen && ma_device_is_started(&g_dev);
 }
@@ -575,7 +566,7 @@ static void cmd_choke(char *args) {
   }
   if (!g_devOpen) return; /* no voices can be sounding */
   if (!device_live()) return;
-  Cmd c = { .type = CMD_CHOKE, .group = group, .fadeMs = ms, .gen = atomic_load(&g_killGen) };
+  Cmd c = { .type = CMD_CHOKE, .group = group, .fadeMs = ms };
   if (!ring_push(&g_ring, &c)) event_error("choke", "command queue full");
 }
 
@@ -588,7 +579,7 @@ static void cmd_master(char *args) {
   atomic_store(&g_lastMasterBits, float_to_bits(gain)); /* re-applied after a device restart */
   if (!g_devOpen) { g_mixer.master = g_mixer.masterTarget = gain; g_mixer.masterRampLeft = 0; return; }
   if (!device_live()) return;
-  Cmd c = { .type = CMD_MASTER, .gain = gain, .gen = atomic_load(&g_killGen) };
+  Cmd c = { .type = CMD_MASTER, .gain = gain };
   if (!ring_push(&g_ring, &c)) event_error("master", "command queue full");
 }
 
@@ -654,8 +645,6 @@ static void cmd_open(char *args) {
   c.dataCallback = audio_cb;
   c.notificationCallback = notify_cb;
 
-  ring_reset(&g_ring);
-  mixer_kill_all(&g_mixer);
   ma_result r = ma_device_init(&g_ctx, &c, &g_dev);
   if (r != MA_SUCCESS) {
     char msg[256];
@@ -672,17 +661,14 @@ static void cmd_open(char *args) {
     reply_error(msg);
     return;
   }
-  ma_uint32 period = g_dev.playback.internalPeriodSizeInFrames;
-  ma_uint32 periods = g_dev.playback.internalPeriods;
-  ma_uint32 rate = g_dev.playback.internalSampleRate;
-  double ms = rate ? 1000.0 * period * periods / rate : 0.0;
+  BufferInfo b = buffer_info();
   char buf[1024] = "{\"opened\":{\"mode\":\"";
   strcat(buf, exclusive ? "exclusive" : "shared");
   strcat(buf, "\",\"device\":\"");
   json_escape(buf, sizeof buf - 200, g_dev.playback.name);
   size_t n = strlen(buf);
   snprintf(buf + n, sizeof buf - n, "\",\"periodFrames\":%u,\"periods\":%u,\"sampleRate\":%u,\"bufferMs\":%.2f}}",
-           period, periods, rate, ms);
+           b.period, b.periods, b.rate, b.ms);
   out_line(buf);
 }
 
@@ -695,7 +681,6 @@ static void cmd_close(char *args) {
 static ma_result decoder_open(const char *utf8Path, ma_uint32 channels, ma_decoder *dec, char *err, size_t errCap) {
   ma_decoder_config dc = ma_decoder_config_init(ma_format_f32, channels, ENGINE_RATE);
   ma_result r;
-#ifdef _WIN32
   int wlen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8Path, -1, NULL, 0);
   if (wlen <= 0) { snprintf(err, errCap, "load: path is not valid UTF-8"); return MA_INVALID_ARGS; }
   wchar_t *wpath = malloc((size_t)wlen * sizeof(wchar_t));
@@ -703,9 +688,6 @@ static ma_result decoder_open(const char *utf8Path, ma_uint32 channels, ma_decod
   MultiByteToWideChar(CP_UTF8, 0, utf8Path, -1, wpath, wlen);
   r = ma_decoder_init_file_w(wpath, &dc, dec);
   free(wpath);
-#else
-  r = ma_decoder_init_file(utf8Path, &dc, dec);
-#endif
   if (r != MA_SUCCESS) snprintf(err, errCap, "load: cannot decode: %s", ma_result_description(r));
   return r;
 }
@@ -798,14 +780,6 @@ static void cmd_load(char *args) {
   out_line(buf);
 }
 
-static void sleep_ms(unsigned ms) {
-#ifdef _WIN32
-  Sleep(ms);
-#else
-  ma_sleep(ms);
-#endif
-}
-
 /* Frees every sample. Unpublishes the slots, bumps the kill generation, and
  * waits until no callback is running: any callback that starts afterwards
  * sees the new generation and kills every voice before it reads one. This
@@ -819,7 +793,7 @@ static int unload_all(void) {
   if (count == 0) return 0;
 
   atomic_fetch_add(&g_killGen, 1);               /* seq_cst: before the busy load */
-  while (atomic_load(&g_inCallback)) sleep_ms(0); /* a callback lasts < 1 period */
+  while (atomic_load(&g_inCallback)) Sleep(0); /* a callback lasts < 1 period */
   if (!g_devOpen) mixer_kill_all(&g_mixer);      /* no device: no audio thread at all */
 
   for (int i = 0; i < MAX_SAMPLES; i++) {
@@ -843,10 +817,7 @@ static void cmd_unload_all(char *args) {
 static void cmd_stats(char *args) {
   if (!no_more(&args)) { reply_error("usage: stats"); return; }
   uint32_t queued = atomic_load(&g_ring.head) - atomic_load(&g_ring.tail);
-  ma_uint32 period = g_devOpen ? g_dev.playback.internalPeriodSizeInFrames : 0;
-  ma_uint32 periods = g_devOpen ? g_dev.playback.internalPeriods : 0;
-  ma_uint32 rate = g_devOpen ? g_dev.playback.internalSampleRate : 0;
-  double ms = rate ? 1000.0 * period * periods / rate : 0.0;
+  BufferInfo b = buffer_info();
   char buf[512];
   snprintf(buf, sizeof buf,
            "{\"stats\":{\"open\":%s,\"running\":%s,\"callbacks\":%llu,\"frames\":%llu,\"queued\":%u,\"voices\":%u,"
@@ -854,7 +825,7 @@ static void cmd_stats(char *args) {
            g_devOpen ? "true" : "false", audio_running() ? "true" : "false",
            (unsigned long long)atomic_load(&g_callbacks), (unsigned long long)atomic_load(&g_framesOut),
            queued, atomic_load(&g_liveVoices), (unsigned long long)g_hotErrors,
-           period, periods, rate, ms, (double)g_totalBytes / (1024.0 * 1024.0));
+           b.period, b.periods, b.rate, b.ms, (double)g_totalBytes / (1024.0 * 1024.0));
   out_line(buf);
 }
 
@@ -935,12 +906,11 @@ static Voice *st_voice(int key) {
 }
 static void st_reset(void) {
   ring_reset(&g_ring);
-  mixer_init(&g_mixer, ENGINE_RATE);
+  mixer_init(&g_mixer);
   g_mixer.seenKillGen = atomic_load(&g_killGen);
 }
 static int approx(float a, float b, float tol) { return fabsf(a - b) <= tol; }
 
-#ifdef _WIN32
 /* Fake audio thread for the offline unload-all race test. It runs the real
  * callback body back to back, with irregular gaps that mimic a device
  * stopping and restarting. Freed buffers are poisoned (and kept) instead of
@@ -974,7 +944,6 @@ static DWORD WINAPI fake_audio_thread(LPVOID arg) {
   }
   return 0;
 }
-#endif
 
 static int selftest(void) {
   enum { BLOCK = 128, BIG = ENGINE_RATE * 2 };
@@ -1183,7 +1152,6 @@ static int selftest(void) {
         "restart re-applies the last master (0.5) with a ramp, not a jump");
   atomic_store(&g_lastMasterBits, float_to_bits(1.0f));
 
-#ifdef _WIN32
   /* 8. unload_all racing a fake audio thread, device "open" (so unload_all
    * may not touch the voices itself). 2000 load/play/unload cycles. */
   for (int i = 0; i < 4; i++) { g_sampleFree(g_owned[i].data, 0); g_owned[i].data = NULL; atomic_store(&g_slots[i].data, NULL); }
@@ -1219,7 +1187,6 @@ static int selftest(void) {
   g_quarantined = 0;
   st_publish(0, 1000, 2, gen_ramp);
   atomic_store(&g_slots[0].data, NULL); /* published then hidden, for the next check */
-#endif
 
   /* Unpublished sample: a queued play is ignored by the audio thread. */
   st_reset();
@@ -1248,20 +1215,15 @@ static void shutdown_engine(void) {
   g_ctxOk = 0;
 }
 
-#ifdef _WIN32
-#define getc_fast _getc_nolock /* stdin is only read by the main thread */
-#else
-#define getc_fast getc
-#endif
-
-/* Reads one line (without the newline) into `line`. Returns its true length
+/* stdin is only read by the main thread, so no lock per character.
+ * Reads one line (without the newline) into `line`. Returns its true length
  * (NUL bytes included), -1 at EOF, or -2 for a line that did not fit (the
  * rest of it is consumed). */
 static long read_line(char *line, size_t cap) {
   size_t n = 0;
   int ch;
   int overflow = 0;
-  while ((ch = getc_fast(stdin)) != EOF && ch != '\n') {
+  while ((ch = _getc_nolock(stdin)) != EOF && ch != '\n') {
     if (n + 1 < cap) line[n++] = (char)ch;
     else overflow = 1;
   }
@@ -1272,16 +1234,12 @@ static long read_line(char *line, size_t cap) {
 }
 
 int main(int argc, char **argv) {
-  mixer_init(&g_mixer, ENGINE_RATE);
-#ifdef _WIN32
+  mixer_init(&g_mixer);
   InitializeCriticalSection(&g_outLock);
-#endif
   if (argc > 1 && strcmp(argv[1], "--selftest") == 0) return selftest();
 
-#ifdef _WIN32
   _setmode(_fileno(stdin), _O_BINARY);
   _setmode(_fileno(stdout), _O_BINARY);
-#endif
   static char inbuf[1 << 16];
   setvbuf(stdin, inbuf, _IOFBF, sizeof inbuf);
 
