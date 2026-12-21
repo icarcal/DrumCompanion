@@ -276,8 +276,9 @@
 }
 
 .engine-seg .kc-seg-btn {
-  padding-inline: 4px;
-  flex: 1 1 0;
+  flex: 1 1 auto;
+  padding-inline: 2px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
