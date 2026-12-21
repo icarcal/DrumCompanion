@@ -1,0 +1,28 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Stand-in drum kits (mappings only, no sounds)
+        run: |
+          for kit in avl-black-pearl avl-red-zeppelin avl-blonde-bop; do
+            mkdir -p "kits/$kit"
+            cp "scripts/kit-mappings/$kit.json" "kits/$kit/drumcompanion.json"
+          done
+      - run: npm run package

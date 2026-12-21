@@ -1,12 +1,33 @@
+<div align="center">
+
+<img src="assets/icon-512.png" width="112" alt="DrumCompanion icon">
+
 # DrumCompanion
 
-DrumCompanion turns an electronic drum kit into a practice rig: it plays realistic sampled drum sounds for every pad you hit and shows a live 3D view of your kit. Built with Electron, Web MIDI, Web Audio and three.js, and tested with a Yamaha DTX432K.
+**Realistic sounds and a live 3D view for your electronic drum kit.**
+
+[![Tests](https://github.com/icarcal/DrumCompanion/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/icarcal/DrumCompanion/actions/workflows/tests.yml)
+[![Build](https://github.com/icarcal/DrumCompanion/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/icarcal/DrumCompanion/actions/workflows/build.yml)
+
+[**Download for Windows**](https://github.com/icarcal/DrumCompanion/releases/latest) · [Install](#install-windows) · [Usage](#usage) · [Run from source](#getting-started-from-source)
+
+</div>
+
+![The kit from the drummer's seat, with a ring of the last 8 seconds of hits on the floor around it](docs/images/ring.jpg)
+
+DrumCompanion turns an electronic drum kit into a practice rig: hit a pad and you hear a sampled drum through your computer and see it on screen. Built with Electron, Web MIDI, Web Audio and three.js, and tested with a Yamaha DTX432K.
+
+| Follow your hits on a strip | Make the kit your own |
+| --- | --- |
+| ![The strip timeline under the kit, one line per drum](docs/images/strip.jpg) | ![The Customize panel with the Blue Sparkle look](docs/images/customize.jpg) |
 
 ## Features
 
 - Realistic kit sound from free multisampled drum libraries (velocity layers, round robins, hi-hat choke)
 - Live 3D view from the drummer's seat: every piece lights up in its own colour and shows how hard you hit it
 - Timeline of your last 8 seconds: a ring on the floor around the kit, a strip below it, or off (**Settings → Timeline**)
+- Your own kit: colours, finishes, heads, hardware, lights and layout, with looks you can save and share
+- Three audio modes, down to about 12 ms from pad to sound (**Settings → Sound**)
 - Tap-each-pad setup that learns your kit's notes, rim/edge zones and hi-hat pedal
 - Hi-hat pedal opens and closes the hi-hat (sound and 3D view)
 - Kit picker with master and per-piece volume
@@ -150,7 +171,7 @@ The English text is the lookup key, so new text in the code needs an entry in ev
 
 ## Releasing
 
-Pushing a version tag builds the installer and the zip on GitHub and publishes them as a release (`.github/workflows/release.yml`):
+Every push to `main` runs the tests and a build check. Pushing a version tag builds the installer and the zip on GitHub and publishes them as a release (`.github/workflows/release.yml`):
 
 1. Optional: write the release notes in `docs/releases/vX.Y.Z.md`. Without that file, GitHub lists the changes.
 2. Commit everything, then run `npm version X.Y.Z` (or `patch`, `minor`). It updates `package.json`, commits and tags.
