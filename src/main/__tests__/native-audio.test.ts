@@ -430,7 +430,7 @@ describe('NativeAudioSidecar', () => {
     expect(finished).toBe(true);
     await done;
     expect(sidecar.running()).toBe(false);
-    expect(events.at(-1)).toMatchObject({ type: 'exit', expected: true });
+    expect(events[events.length - 1]).toMatchObject({ type: 'exit', expected: true });
   });
 
   it('a child that ignores kill still lets dispose finish', async () => {

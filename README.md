@@ -122,7 +122,6 @@ To share a kit with everyone, add its download to `scripts/kits.json` and its ma
 - `npm test` - Run the Jest test suite
 - `npm run fetch-kits` - Download the free drum sample kits into `kits/`
 - `npm run build:engine` - Build the native low-latency audio engine (Windows, needs `tools/zig`) and run its self-test
-- `npm run lint` - Lint the TypeScript source
 - `npm run package` - Package the app
 - `npm run make` - Build distributables
 - `python scripts/make-icon.py` - Redraw the app icon in `assets/` (needs Pillow)
