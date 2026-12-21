@@ -156,7 +156,7 @@ Pushing a version tag builds the installer and the zip on GitHub and publishes t
 2. Commit everything, then run `npm version X.Y.Z` (or `patch`, `minor`). It updates `package.json`, commits and tags.
 3. `git push --follow-tags`
 
-The release is only published if the type check, the tests and the build pass. To try the build without publishing, run the **Release** workflow by hand from the Actions tab.
+The release is only published if the type check, the tests and the build pass. The three bundled drum kits come from the v0.1.0 release, because their website does not allow downloads from GitHub's machines: keep that release. To try the build without publishing, run the **Release** workflow by hand from the Actions tab.
 
 ## Audio engine (Settings → Sound)
 

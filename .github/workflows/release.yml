@@ -11,6 +11,9 @@ permissions:
 env:
   ZIG_VERSION: 0.17.1
   ZIG_SHA256: b03f477a1943673e02aca0f570e8030dffd536ce1f45cbc4d3326ec31159562e
+  KITS_RELEASE: v0.1.0
+  KITS_ZIP: DrumCompanion-win32-x64-0.1.0.zip
+  KITS_SHA256: 21434634ef718e6c19726d6b5b27b7cb766f57569abf54d7c7fc45e2f9dcb524
   BUNDLED_KITS: avl-black-pearl avl-red-zeppelin avl-blonde-bop
 
 jobs:
@@ -46,9 +49,10 @@ jobs:
           node-version: 24
           cache: npm
       - uses: actions/cache@v6
+        id: kits
         with:
           path: kits
-          key: kits-${{ hashFiles('scripts/kits.json') }}
+          key: kits-${{ env.KITS_SHA256 }}
       - name: Install Zig
         shell: pwsh
         run: |
@@ -61,7 +65,19 @@ jobs:
           New-Item -ItemType Directory tools -Force | Out-Null
           Move-Item "$env:RUNNER_TEMP\$name" tools\zig
       - run: npm ci
-      - name: Download the bundled drum kits
+      - name: Get the drum kits from an earlier release
+        if: steps.kits.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$KITS_RELEASE" --pattern "$KITS_ZIP" --dir "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          echo "$KITS_SHA256 *$KITS_ZIP" | sha256sum -c -
+          mkdir earlier
+          /c/Windows/System32/tar.exe -xf "$KITS_ZIP" -C earlier
+          mv earlier/resources/kits "$GITHUB_WORKSPACE/kits"
+      - name: Refresh the drum kit mappings
         shell: bash
         run: npm run fetch-kits -- $BUNDLED_KITS
       - run: npm run make
