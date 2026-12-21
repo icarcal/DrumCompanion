@@ -149,7 +149,7 @@ export class MappingProfilesPanel {
   }
 
   private button(className: string, label: string, disabled: boolean, onClick: () => void): HTMLButtonElement {
-    const b = button(className, label, onClick);
+    const b = button(`kc-btn ${className}`, label, onClick);
     b.disabled = disabled;
     return b;
   }
@@ -164,7 +164,7 @@ export class MappingProfilesPanel {
 
   private nameRow(): HTMLElement {
     const row = el('div', 'profile-name-row');
-    const input = el('input', 'profile-name');
+    const input = el('input', 'kc-text profile-name');
     input.type = 'text';
     input.placeholder = 'Profile name';
     input.maxLength = MAX_NAME_LENGTH;

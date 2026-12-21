@@ -172,7 +172,7 @@ export class SoundSettings {
       ),
     );
 
-    root.appendChild(button('run-setup', 'Run pad setup again', () => this.runSetupCb?.()));
+    root.appendChild(button('kc-btn run-setup', 'Run pad setup again', () => this.runSetupCb?.()));
 
     root.appendChild(this.creditsEl);
     this.container.replaceChildren(root);
@@ -348,7 +348,10 @@ export class SoundSettings {
     input.min = String(min);
     input.max = String(max);
     input.value = String(value);
+    const fill = (): void => input.style.setProperty('--fill', `${((Number(input.value) - min) / (max - min)) * 100}%`);
+    fill();
     input.addEventListener('input', () => {
+      fill();
       apply(Number(input.value));
       this.emit();
     });

@@ -97,7 +97,7 @@ export class MappingEditor {
       const actionsCell = document.createElement('td');
       const learnBtn = document.createElement('button');
       learnBtn.textContent = 'Learn';
-      learnBtn.classList.add('learn-btn');
+      learnBtn.classList.add('kc-btn', 'learn-btn');
       learnBtn.addEventListener('click', () => {
         this.startMidiLearn(piece.id);
       });

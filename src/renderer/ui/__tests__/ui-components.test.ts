@@ -312,6 +312,15 @@ describe('MappingEditor', () => {
     document.body.removeChild(container2);
   });
 
+  it('picking Custom keeps the dropdown on Custom', () => {
+    editor.render();
+    const select = container.querySelector('.preset-selector') as HTMLSelectElement;
+    select.value = 'custom';
+    select.dispatchEvent(new Event('change'));
+    expect(select.value).toBe('custom');
+    expect(editor.getCurrentMap().name).toBe('Custom');
+  });
+
   it('switching preset updates the current map', () => {
     editor.render();
     editor.setPreset('yamaha-dtx');

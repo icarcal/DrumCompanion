@@ -10,7 +10,7 @@
   border: 1px solid var(--stroke);
   border-radius: 50%;
   background: var(--panel-glass);
-  color: #e0e0e0;
+  color: var(--text);
   font-size: 22px;
   cursor: pointer;
   display: flex;
@@ -34,8 +34,8 @@
   width: 380px;
   height: 100vh;
   z-index: 1000;
-  background-color: #1e1e22;
-  color: #e0e0e0;
+  background-color: var(--panel);
+  color: var(--text);
   overflow-y: auto;
   padding: 24px 20px;
   box-shadow: -4px 0 16px rgba(0, 0, 0, 0.5);
@@ -52,8 +52,8 @@
   font-weight: 600;
   margin: 0 0 20px 0;
   padding-bottom: 12px;
-  border-bottom: 1px solid #3a3a3e;
-  color: #f0f0f0;
+  border-bottom: 1px solid var(--stroke);
+  color: var(--text);
 }
 
 /* --- Settings Sections --- */
@@ -66,7 +66,7 @@
   font-size: 14px;
   font-weight: 600;
   margin: 0 0 10px 0;
-  color: #b0b0b4;
+  color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
@@ -91,12 +91,11 @@
   align-items: center;
   gap: 10px;
   font-size: 13px;
-  color: #b0b0b4;
+  color: var(--text-muted);
 }
 
 .sound-row input[type='range'] {
   width: 100%;
-  accent-color: #6c8ebf;
 }
 
 .piece-volumes {
@@ -104,8 +103,8 @@
   flex-direction: column;
   gap: 6px;
   padding: 8px 0;
-  border-top: 1px solid #2e2e32;
-  border-bottom: 1px solid #2e2e32;
+  border-top: 1px solid var(--stroke);
+  border-bottom: 1px solid var(--stroke);
 }
 
 .sound-no-kits,
@@ -117,30 +116,19 @@
   line-height: 1.4;
 }
 
-.sound-no-kits { color: #e0b050; }
+.sound-no-kits { color: var(--warn); }
 .sound-no-kits code {
   padding: 1px 5px;
   border-radius: 4px;
-  background-color: #2a2a2e;
-  color: #e0e0e0;
+  background-color: rgba(255, 255, 255, 0.06);
+  color: var(--text);
 }
-.sound-loading { color: #9ab4d8; }
-.sound-error { color: #e07070; }
-.sound-credits { color: #808086; white-space: pre-line; }
+.sound-loading { color: var(--text-muted); }
+.sound-error { color: var(--bad); }
+.sound-credits { color: var(--text-muted); white-space: pre-line; }
 
 .run-setup {
   align-self: flex-start;
-  padding: 8px 12px;
-  border: 1px solid #3a3a3e;
-  border-radius: 6px;
-  background-color: #2a2a2e;
-  color: #e0e0e0;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.run-setup:hover {
-  border-color: #5a5a5e;
 }
 
 /* --- Mapping Editor --- */
@@ -162,7 +150,7 @@
 
 .preset-label {
   font-size: 13px;
-  color: #b0b0b4;
+  color: var(--text-muted);
   white-space: nowrap;
 }
 
@@ -181,13 +169,13 @@
 .mapping-table thead th {
   text-align: left;
   padding: 8px 10px;
-  background-color: #2a2a2e;
-  color: #b0b0b4;
+  background-color: rgba(255, 255, 255, 0.06);
+  color: var(--text-muted);
   font-weight: 600;
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.3px;
-  border-bottom: 2px solid #3a3a3e;
+  border-bottom: 2px solid var(--stroke);
 }
 
 .mapping-table tbody tr {
@@ -195,62 +183,46 @@
 }
 
 .mapping-table tbody tr:nth-child(odd) {
-  background-color: #222226;
+  background-color: rgba(255, 255, 255, 0.03);
 }
 
 .mapping-table tbody tr:nth-child(even) {
-  background-color: #1e1e22;
+  background-color: transparent;
 }
 
 .mapping-table tbody tr:hover {
-  background-color: #2e2e34;
+  background-color: rgba(255, 255, 255, 0.06);
 }
 
 .mapping-table tbody td {
   padding: 8px 10px;
-  border-bottom: 1px solid #2a2a2e;
+  border-bottom: 1px solid var(--stroke);
   vertical-align: middle;
 }
 
 .mapping-table .note-cell {
   font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
-  color: #8ab4f8;
+  color: var(--accent);
   font-size: 13px;
 }
 
 /* --- Learn Button --- */
 
-.learn-btn {
-  padding: 4px 12px;
-  border: 1px solid #4a4a4e;
-  border-radius: 4px;
-  background-color: #2a2a2e;
-  color: #e0e0e0;
-  font-size: 12px;
-  cursor: pointer;
-  transition: background-color 0.2s ease, border-color 0.2s ease;
-}
-
-.learn-btn:hover {
-  background-color: #3a3a3e;
-  border-color: #6a6a6e;
-}
-
-.learn-btn:active {
-  background-color: #4a4a4e;
+.kc-btn.learn-btn {
+  padding: 5px 12px;
 }
 
 /* --- MIDI Learn Active State --- */
 
 .midi-learn-active {
-  background-color: #2d3a1e !important;
-  border-left: 3px solid #7cb342;
+  background-color: var(--accent-soft) !important;
+  border-left: 3px solid var(--accent);
 }
 
 .midi-learn-active .learn-btn {
-  background-color: #7cb342;
-  border-color: #7cb342;
-  color: #1e1e22;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
   font-weight: 600;
   animation: pulse-learn 1.2s ease-in-out infinite;
 }
@@ -328,11 +300,12 @@
 
 /* --- Audio engine switch (segmented, same look as the customizer's .kc-seg) --- */
 
-.engine-seg {
+.kc-seg.engine-seg {
   flex-wrap: nowrap;
 }
 
 .engine-seg .kc-seg-btn {
+  padding-inline: 4px;
   flex: 1 1 0;
   white-space: nowrap;
 }

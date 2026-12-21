@@ -128,7 +128,7 @@ describe('EngineController', () => {
     expect(order(t.web.release)).toBeLessThan(order(t.native.start));
     expect(t.native.start).toHaveBeenCalledWith('shared', 'Speakers (HECATE G1500 BAR)');
     expect(t.values().outputDeviceId).toBe('Speakers (HECATE G1500 BAR)');
-    expect(t.saved.at(-1)!.outputDeviceId).toBe('Speakers (HECATE G1500 BAR)');
+    expect(t.saved[t.saved.length - 1].outputDeviceId).toBe('Speakers (HECATE G1500 BAR)');
     expect(t.ui.setOutputDeviceId).toHaveBeenLastCalledWith('Speakers (HECATE G1500 BAR)');
     expect(t.native.loadKit).toHaveBeenCalledWith('kit-a', expect.any(Function));
     expect(t.native.setMasterVolume).toHaveBeenLastCalledWith(DEFAULT_SOUND_SETTINGS.master);

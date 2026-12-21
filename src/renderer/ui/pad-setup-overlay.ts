@@ -104,12 +104,12 @@ export class PadSetupOverlay {
     }
 
     const actions = el('div', 'pad-setup-actions');
-    const act = (label: string, event: SetupEvent): HTMLButtonElement => button('', label, () => this.dispatch(event));
+    const act = (label: string, event: SetupEvent): HTMLButtonElement => button('kc-btn', label, () => this.dispatch(event));
     actions.appendChild(act('Back', { type: 'back' }));
     actions.appendChild(act('Redo', { type: 'redo' }));
     if (step.optional) actions.appendChild(act('Skip', { type: 'skip' }));
     if (pending) actions.appendChild(act('Use anyway', { type: 'confirmDuplicate' }));
-    actions.appendChild(button('', 'Cancel', () => this.close()));
+    actions.appendChild(button('kc-btn', 'Cancel', () => this.close()));
     card.appendChild(actions);
 
     const piece = visualFor(step.hit.piece);
