@@ -92,15 +92,101 @@ jobs:
           ls -l release
       - uses: actions/upload-artifact@v7
         with:
-          name: release
+          name: release-windows
           path: release
           compression-level: 0
           retention-days: 3
           if-no-files-found: error
 
+  build-mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/cache@v6
+        id: kits
+        with:
+          path: kits
+          key: kits-${{ env.KITS_SHA256 }}
+      - run: npm ci
+      - name: Get the drum kits from an earlier release
+        if: steps.kits.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$KITS_RELEASE" --pattern "$KITS_ZIP" --dir "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          echo "$KITS_SHA256  $KITS_ZIP" | shasum -a 256 -c -
+          mkdir earlier
+          tar -xf "$KITS_ZIP" -C earlier
+          mv earlier/resources/kits "$GITHUB_WORKSPACE/kits"
+      - name: Refresh the drum kit mappings
+        run: npm run fetch-kits -- $BUNDLED_KITS
+      - run: npm run make -- --arch=arm64,x64
+      - name: Start the packaged Apple Silicon app
+        run: |
+          mkdir smoke
+          lipo native/bin/drum-engine -verify_arch arm64 x86_64
+          ditto -x -k out/make/zip/darwin/arm64/*.zip "$RUNNER_TEMP/app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/app/DrumCompanion.app"
+          node scripts/smoke-test.mjs "$RUNNER_TEMP/app/DrumCompanion.app/Contents/MacOS/DrumCompanion" smoke/arm64.png
+      - name: Collect the zips
+        run: |
+          version=$(node -p "require('./package.json').version")
+          mkdir release
+          for arch in arm64 x64; do
+            cp "out/make/zip/darwin/$arch/DrumCompanion-darwin-$arch-$version.zip" release/
+          done
+          ls -l release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-mac
+          path: release
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-mac-arm64
+          path: smoke
+          retention-days: 3
+          if-no-files-found: ignore
+
+  test-mac-intel:
+    needs: build-mac
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-mac
+          path: release
+      - name: Start the packaged Intel app (software 3D, this machine has no GPU)
+        run: |
+          mkdir smoke
+          ditto -x -k release/DrumCompanion-darwin-x64-*.zip "$RUNNER_TEMP/app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/app/DrumCompanion.app"
+          node scripts/smoke-test.mjs "$RUNNER_TEMP/app/DrumCompanion.app/Contents/MacOS/DrumCompanion" smoke/x64.png --use-angle=swiftshader --enable-unsafe-swiftshader
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-mac-x64
+          path: smoke
+          retention-days: 3
+          if-no-files-found: ignore
+
   publish:
     if: github.ref_type == 'tag'
-    needs: [test, build]
+    needs: [test, build, build-mac, test-mac-intel]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -109,8 +195,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: release
+          pattern: release-*
           path: release
+          merge-multiple: true
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}

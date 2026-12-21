@@ -84,7 +84,8 @@ export class KitCustomizer {
     const titles = el('div', 'kc-titles');
     titles.append(el('p', 'kc-eyebrow', t('Live preview')), el('h2', 'kc-title', t('Customize kit')));
     const actions = el('div', 'kc-header-actions');
-    this.undoBtn = this.iconButton('kc-undo', UNDO_ICON, t('Undo'), t('Undo (Ctrl+Z)'), () => this.undo());
+    const undoTip = window.electronAPI?.platform === 'darwin' ? t('Undo (Ctrl+Z)').replace('Ctrl+Z', '⌘Z') : t('Undo (Ctrl+Z)');
+    this.undoBtn = this.iconButton('kc-undo', UNDO_ICON, t('Undo'), undoTip, () => this.undo());
     const reset = this.iconButton('kc-reset', RESET_ICON, t('Reset'), t('Back to the default look'), () => this.reset());
     const close = button('kc-close', '×', () => this.close(), t('Close'));
     close.setAttribute('aria-label', t('Close'));

@@ -14,26 +14,33 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { mainConfig } from './webpack.main.config';
 import { rendererConfig } from './webpack.renderer.config';
 
-const NATIVE_ENGINE = path.join(__dirname, 'native', 'bin', 'drum-engine.exe');
+const nativeEngine = (platform: string): string =>
+  path.join(__dirname, 'native', 'bin', platform === 'win32' ? 'drum-engine.exe' : 'drum-engine');
 const ZIG = path.join(__dirname, 'tools', 'zig', 'zig.exe');
 const BUNDLED_KITS = ['avl-black-pearl', 'avl-red-zeppelin', 'avl-blonde-bop'];
 const engineResources = (platform: string = process.platform): string[] =>
-  platform === 'win32' && fs.existsSync(NATIVE_ENGINE) ? [NATIVE_ENGINE] : [];
+  ['win32', 'darwin'].includes(platform) && fs.existsSync(nativeEngine(platform)) ? [nativeEngine(platform)] : [];
 
-function buildNativeEngine(): void {
-  if (process.platform !== 'win32') {
-    console.warn('[native-audio] Not building on Windows: packaging without the native audio engine.');
+function buildNativeEngine(platform: string): void {
+  if (process.platform !== platform) {
+    console.warn(`[native-audio] Not building on ${platform}: packaging without the native audio engine.`);
     return;
   }
-  if (!fs.existsSync(ZIG)) {
+  if (platform === 'win32' && !fs.existsSync(ZIG)) {
     console.warn(
-      `[native-audio] tools/zig not found: ${fs.existsSync(NATIVE_ENGINE) ? 'shipping the existing' : 'packaging without the'} ` +
+      `[native-audio] tools/zig not found: ${fs.existsSync(nativeEngine(platform)) ? 'shipping the existing' : 'packaging without the'} ` +
         'native audio engine. See "Native audio engine" in README.md.',
     );
     return;
   }
   const result = spawnSync(process.execPath, [path.join(__dirname, 'scripts', 'build-engine.mjs')], { stdio: 'inherit' });
-  if (result.status !== 0) throw new Error('npm run build:engine failed; fix it or remove tools/zig to package without it.');
+  if (result.status !== 0) throw new Error('npm run build:engine failed; see the error above.');
+}
+
+function signAdHoc(app: string): void {
+  for (const args of [['--force', '--deep', '--sign', '-', app], ['--verify', '--deep', '--strict', app]]) {
+    if (spawnSync('codesign', args, { stdio: 'inherit' }).status !== 0) throw new Error(`codesign ${args[0]} failed for ${app}`);
+  }
 }
 
 function copyBundledKits(resourcesDir: string): void {
@@ -56,10 +63,18 @@ const config: ForgeConfig = {
   rebuildConfig: {},
   hooks: {
     prePackage: async (forgeConfig, platform) => {
-      if (platform === 'win32') buildNativeEngine();
+      if (platform === 'win32' || platform === 'darwin') buildNativeEngine(platform);
       forgeConfig.packagerConfig.extraResource = engineResources(platform);
     },
     packageAfterCopy: async (_forgeConfig, buildPath) => copyBundledKits(path.dirname(buildPath)),
+    postPackage: async (_forgeConfig, { platform, outputPaths }) => {
+      if (platform !== 'darwin') return;
+      if (process.platform !== 'darwin') {
+        console.warn('[sign] Not on macOS: the app is unsigned and will not open on Apple Silicon.');
+        return;
+      }
+      for (const dir of outputPaths) signAdHoc(path.join(dir, 'DrumCompanion.app'));
+    },
   },
   makers: [
     new MakerSquirrel({ setupIcon: 'assets/icon.ico' }),

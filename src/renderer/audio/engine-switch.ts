@@ -21,11 +21,19 @@ export const NATIVE_MODE_FOR: Record<Exclude<AudioEngineMode, 'standard'>, Nativ
 
 export const NATIVE_STATUS_TEXT: Record<Exclude<NativeStatus, 'ready'>, string> = {
   missing: t('Native engine not built (npm run build:engine)'),
-  unsupported: t('Low latency modes are Windows-only'),
+  unsupported: t('Low latency modes need Windows or macOS'),
 };
 
 export function isAudioEngineMode(v: unknown): v is AudioEngineMode {
   return typeof v === 'string' && (AUDIO_ENGINE_MODES as readonly string[]).includes(v);
+}
+
+export function engineModesFor(platform: string | undefined): readonly AudioEngineMode[] {
+  return platform === 'darwin' ? AUDIO_ENGINE_MODES.filter((mode) => mode !== 'ultra') : AUDIO_ENGINE_MODES;
+}
+
+export function supportedMode(mode: AudioEngineMode, modes: readonly AudioEngineMode[]): AudioEngineMode {
+  return modes.includes(mode) ? mode : 'low';
 }
 
 export function fallbackFor(mode: AudioEngineMode, failure: NativeFailure): AudioEngineMode {

@@ -129,6 +129,12 @@ def draw():
     return img
 
 
+def mac_icon(master):
+    canvas = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+    canvas.alpha_composite(master.convert("RGBA").resize((824, 824), Image.LANCZOS), (100, 100))
+    return canvas
+
+
 def main():
     OUT.mkdir(exist_ok=True)
     big = draw()
@@ -136,7 +142,8 @@ def main():
     master.save(OUT / "icon.png")
     master.resize((512, 512), Image.LANCZOS).save(OUT / "icon-512.png")
     master.save(OUT / "icon.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
-    print("wrote", OUT / "icon.png", OUT / "icon.ico")
+    mac_icon(master).save(OUT / "icon.icns")
+    print("wrote", OUT / "icon.png", OUT / "icon.ico", OUT / "icon.icns")
 
 
 if __name__ == "__main__":

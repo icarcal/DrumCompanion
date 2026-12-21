@@ -88,6 +88,7 @@ export class SoundSettings {
     values: SoundSettingsValues,
     private readonly listDevices: () => Promise<OutputDevice[]> = async () => [],
     private readonly quickHost?: HTMLElement,
+    private readonly engineModes: readonly AudioEngineMode[] = AUDIO_ENGINE_MODES,
   ) {
     this.values = { ...values, pieces: { ...values.pieces } };
     this.activeEngine = values.audioEngine;
@@ -187,7 +188,7 @@ export class SoundSettings {
     this.engineReasonEl.id = `engine-reason-${n}`;
     seg.setAttribute('aria-describedby', `${this.engineNoteEl.id} ${this.engineWarningEl.id} ${this.engineReasonEl.id}`);
     this.engineButtons.clear();
-    for (const mode of AUDIO_ENGINE_MODES) {
+    for (const mode of this.engineModes) {
       const b = button('kc-seg-btn engine-btn', AUDIO_ENGINE_LABELS[mode], () => this.selectEngine(mode), ENGINE_NOTES[mode]);
       b.dataset.mode = mode;
       b.setAttribute('role', 'radio');
@@ -220,7 +221,7 @@ export class SoundSettings {
     if (!step) return;
     e.preventDefault();
     if (this.engineBusy) return;
-    const modes = AUDIO_ENGINE_MODES;
+    const modes = this.engineModes;
     let i = modes.indexOf(from);
     for (let k = 0; k < modes.length; k++) {
       i = (i + step + modes.length) % modes.length;
@@ -243,7 +244,7 @@ export class SoundSettings {
       this.activeEngine === 'ultra' && this.ultraDevice
         ? t('Ultra low has {device} to itself: other sound on it (YouTube, Spotify) is muted while this is on.', { device: this.ultraDevice })
         : ENGINE_NOTES[this.activeEngine];
-    this.engineWarningEl.hidden = this.activeEngine === 'ultra';
+    this.engineWarningEl.hidden = this.activeEngine === 'ultra' || !this.engineModes.includes('ultra');
     this.engineMissingEl.hidden = this.nativeStatus === 'ready';
     this.engineMissingEl.textContent = this.nativeStatus === 'ready' ? '' : NATIVE_STATUS_TEXT[this.nativeStatus];
     if (this.kitSelect) this.kitSelect.disabled = this.engineBusy && this.lockPickers;

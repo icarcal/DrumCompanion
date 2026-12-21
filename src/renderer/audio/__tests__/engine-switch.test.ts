@@ -2,9 +2,11 @@ import { NativeEngineError } from '../native-audio-engine';
 import {
   AudioEngineMode,
   activateMode,
+  engineModesFor,
   fallbackFor,
   isAudioEngineMode,
   matchDeviceByLabel,
+  supportedMode,
   translateDeviceId,
 } from '../engine-switch';
 
@@ -12,6 +14,19 @@ describe('isAudioEngineMode', () => {
   it('accepts only the three modes', () => {
     expect(['standard', 'low', 'ultra'].every(isAudioEngineMode)).toBe(true);
     for (const bad of ['', 'Low', 'exclusive', null, 3, {}]) expect(isAudioEngineMode(bad)).toBe(false);
+  });
+});
+
+describe('engine modes per platform', () => {
+  it('leaves Ultra low out on macOS, which has no exclusive mode', () => {
+    expect(engineModesFor('win32')).toEqual(['standard', 'low', 'ultra']);
+    expect(engineModesFor('darwin')).toEqual(['standard', 'low']);
+  });
+
+  it('turns a saved Ultra low into Low latency where it is not offered', () => {
+    expect(supportedMode('ultra', engineModesFor('darwin'))).toBe('low');
+    expect(supportedMode('ultra', engineModesFor('win32'))).toBe('ultra');
+    expect(supportedMode('standard', engineModesFor('darwin'))).toBe('standard');
   });
 });
 

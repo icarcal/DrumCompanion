@@ -79,7 +79,7 @@ export const es: Record<Message, string> = {
   'Ultra low takes over the output device: other sound on it (YouTube, Spotify) is muted while it is on.': 'Ultrabaja toma el control del dispositivo de salida: los demás sonidos (YouTube, Spotify) se silencian mientras está activa.',
   'Ultra low has {device} to itself: other sound on it (YouTube, Spotify) is muted while this is on.': 'Ultrabaja usa {device} en exclusiva: los demás sonidos (YouTube, Spotify) se silencian mientras está activa.',
   'Native engine not built (npm run build:engine)': 'Motor nativo sin compilar (npm run build:engine)',
-  'Low latency modes are Windows-only': 'Los modos de baja latencia solo existen en Windows',
+  'Low latency modes need Windows or macOS': 'Los modos de baja latencia necesitan Windows o macOS',
   '{problem}. Using {engine}.': '{problem}. Usando {engine}.',
   'The native engine stopped unexpectedly. Using {engine}; pick the mode again to retry.': 'El motor nativo se detuvo de forma inesperada. Usando {engine}; elige el modo de nuevo para reintentar.',
   'The native engine did not answer in time ({detail}). Using {engine}.': 'El motor nativo no respondió a tiempo ({detail}). Usando {engine}.',

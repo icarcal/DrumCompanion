@@ -360,11 +360,28 @@ describe('SoundSettings audio engine control', () => {
     expect(note().textContent).toBe('Other apps keep playing.');
   });
 
-  it('off Windows says the native modes are Windows-only', () => {
+  it('hides Ultra low, its warning and its arrow-key stop where it is not offered', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const settings = new SoundSettings(container, KITS, { ...DEFAULT_SOUND_SETTINGS, pieces: {} }, undefined, undefined, [
+      'standard',
+      'low',
+    ]);
+    settings.render();
+    const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('.engine-btn'));
+    expect(buttons.map((b) => b.dataset.mode)).toEqual(['standard', 'low']);
+    expect(container.querySelector<HTMLElement>('.engine-warning')!.hidden).toBe(true);
+    const onSelect = jest.fn();
+    settings.onEngineSelect(onSelect);
+    buttons[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    expect(onSelect).toHaveBeenLastCalledWith('low');
+  });
+
+  it('on an unsupported system says what the native modes need', () => {
     const { container, button, settings } = setupEngine();
     settings.setNativeStatus('unsupported');
     expect(isDisabled(button('low'))).toBe(true);
-    expect(container.querySelector<HTMLElement>('.engine-missing')!.textContent).toBe('Low latency modes are Windows-only');
+    expect(container.querySelector<HTMLElement>('.engine-missing')!.textContent).toBe('Low latency modes need Windows or macOS');
   });
 
   it('is a radio group with a roving tab stop and arrow keys', () => {

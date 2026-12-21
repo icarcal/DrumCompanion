@@ -9,7 +9,7 @@
 [![Tests](https://github.com/icarcal/DrumCompanion/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/icarcal/DrumCompanion/actions/workflows/tests.yml)
 [![Build](https://github.com/icarcal/DrumCompanion/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/icarcal/DrumCompanion/actions/workflows/build.yml)
 
-[**Download for Windows**](https://github.com/icarcal/DrumCompanion/releases/latest) · [Install](#install-windows) · [Usage](#usage) · [Run from source](#getting-started-from-source)
+[**Download for Windows and Mac**](https://github.com/icarcal/DrumCompanion/releases/latest) · [Install](#install-windows) ([Mac](#install-mac)) · [Usage](#usage) · [Run from source](#getting-started-from-source)
 
 </div>
 
@@ -34,7 +34,7 @@ DrumCompanion turns an electronic drum kit into a practice rig: hit a pad and yo
 - Automatically connects to the first MIDI device it finds
 - Advanced MIDI mapping table with MIDI Learn, plus Yamaha DTX and General MIDI presets
 - Keyboard fallback for quick testing
-- English, Brazilian Portuguese and Spanish (follows Windows, or pick one in Settings)
+- English, Brazilian Portuguese and Spanish (follows your system, or pick one in Settings)
 
 ## Install (Windows)
 
@@ -44,6 +44,15 @@ Download from the [Releases page](https://github.com/icarcal/DrumCompanion/relea
 - **DrumCompanion-win32-x64-x.y.z.zip** needs no install: unzip it and run `DrumCompanion.exe`.
 
 Three AVL drum kits are included. The app is not code-signed, so Windows SmartScreen may warn on first start: choose **More info → Run anyway**.
+
+## Install (Mac)
+
+Needs macOS 12 or later. Get the zip for your Mac from the [latest release](https://github.com/icarcal/DrumCompanion/releases/latest):
+
+- **DrumCompanion-darwin-arm64-x.y.z.zip** for Apple Silicon (M1 and later).
+- **DrumCompanion-darwin-x64-x.y.z.zip** for Intel.
+
+Unzip it and move **DrumCompanion** to Applications. The app is not signed with an Apple Developer account, so macOS blocks it on first start: open it once, then go to **System Settings → Privacy & Security** and choose **Open Anyway**.
 
 ## Getting Started (from source)
 
@@ -92,7 +101,7 @@ Then pick a kit at the bottom left of the window. Its credits show in **Settings
 ### Where the app looks for kits
 
 - Running from source (`npm start`): `kits/` in the project folder.
-- Installed app (Windows): the three AVL kits come with the app. For more kits, use `%APPDATA%\DrumCompanion\kits\` (a kit there replaces an included one with the same id). Copy the kit folders from the project's `kits/` folder there (or run `npm run fetch-kits` and copy the result).
+- Installed app: the three AVL kits come with the app. For more kits, use `%APPDATA%\DrumCompanion\kits\` on Windows or `~/Library/Application Support/DrumCompanion/kits/` on a Mac (a kit there replaces an included one with the same id). Copy the kit folders from the project's `kits/` folder there (or run `npm run fetch-kits` and copy the result).
 
 Each kit is one folder whose name matches the `id` in its `drumcompanion.json`.
 
@@ -150,7 +159,7 @@ To share a kit with everyone, add its download to `scripts/kits.json` and its ma
 
 ## Languages
 
-The app starts in your Windows language if it has it, otherwise in English. Change it in **Settings → Language**; the window reloads to apply it.
+The app starts in your system language if it has it, otherwise in English. Change it in **Settings → Language**; the window reloads to apply it.
 
 To add a language:
 
@@ -164,14 +173,15 @@ The English text is the lookup key, so new text in the code needs an entry in ev
 - `npm start` - Run the Electron app in development mode
 - `npm test` - Run the Jest test suite
 - `npm run fetch-kits` - Download the free drum sample kits into `kits/` (add kit ids to get only those: `npm run fetch-kits -- avl-black-pearl`)
-- `npm run build:engine` - Build the native low-latency audio engine (Windows, needs `tools/zig`) and run its self-test
+- `npm run build:engine` - Build the native low-latency audio engine (Windows needs `tools/zig`, a Mac needs the Xcode command line tools) and run its self-test
 - `npm run package` - Package the app
-- `npm run make` - Build the Windows installer and the portable zip into `out/make/` (needs `npm run fetch-kits` first)
+- `npm run make` - Build the Windows installer and portable zip, or the Mac zip, into `out/make/` (run it on the system you build for; needs `npm run fetch-kits` first)
+- `node scripts/smoke-test.mjs <app executable>` - Start a packaged app and check its window, kits and native engine
 - `python scripts/make-icon.py` - Redraw the app icon in `assets/` (needs Pillow)
 
 ## Releasing
 
-Every push to `main` runs the tests and a build check. Pushing a version tag builds the installer and the zip on GitHub and publishes them as a release (`.github/workflows/release.yml`):
+Every push to `main` runs the tests and a build check. Pushing a version tag builds the Windows installer and zip and the Mac zips on GitHub and publishes them as a release (`.github/workflows/release.yml`):
 
 1. Optional: write the release notes in `docs/releases/vX.Y.Z.md`. Without that file, GitHub lists the changes.
 2. Commit everything, then run `npm version X.Y.Z` (or `patch`, `minor`). It updates `package.json`, commits and tags.
@@ -184,14 +194,18 @@ The release is only published if the type check, the tests and the build pass. T
 The **Audio engine** switch picks how hits reach your ears:
 
 - **Standard:** the built-in browser audio (Web Audio). Works everywhere, about 55 ms from pad to sound.
-- **Low latency:** the native engine in WASAPI shared mode. Other apps (YouTube, Spotify) keep playing. About 25 ms.
-- **Ultra low:** the native engine in WASAPI exclusive mode, about 12 ms. It takes the chosen output device for itself, so other sound on that device is muted while it is on. It never takes over a device you didn't choose: if the chosen device is busy, unplugged or doesn't answer, it steps down to Low latency.
+- **Low latency:** the native engine in WASAPI shared mode, or Core Audio on a Mac. Other apps (YouTube, Spotify) keep playing. About 25 ms on Windows; not measured on a Mac yet.
+- **Ultra low** (Windows only): the native engine in WASAPI exclusive mode, about 12 ms. It takes the chosen output device for itself, so other sound on that device is muted while it is on. It never takes over a device you didn't choose: if the chosen device is busy, unplugged or doesn't answer, it steps down to Low latency.
 
-If a native mode fails, the app falls back (Ultra low → Low latency → Standard) and shows the reason under the switch. A crash or a missing engine goes straight to Standard; pick the mode again to retry. The output device you chose carries over between engines by its Windows name. The native modes are Windows only and need the engine built (below).
+If a native mode fails, the app falls back (Ultra low → Low latency → Standard) and shows the reason under the switch. A crash or a missing engine goes straight to Standard; pick the mode again to retry. The output device you chose carries over between engines by its name. The native modes need the engine built (below).
 
 ## Native audio engine
 
-The Low latency and Ultra low audio modes use a small native program, `native/bin/drum-engine.exe`, built from `native/engine.c` with [miniaudio](https://miniaud.io) (vendored in `native/vendor`). It is Windows only (WASAPI) and is compiled with a local copy of the Zig toolchain, which works as a self-contained C compiler and is not committed:
+The Low latency and Ultra low audio modes use a small native program, `native/bin/drum-engine.exe`, built from `native/engine.c` with [miniaudio](https://miniaud.io) (vendored in `native/vendor`). It runs on Windows (WASAPI) and macOS (Core Audio).
+
+On a Mac, install the Xcode command line tools (`xcode-select --install`) and run `npm run build:engine`. It writes `native/bin/drum-engine`, one program for Apple Silicon and Intel.
+
+On Windows it is compiled with a local copy of the Zig toolchain, which works as a self-contained C compiler and is not committed:
 
 1. Download Zig 0.17.1 for Windows x86_64 from https://ziglang.org/download/.
 2. Extract it so that `tools/zig/zig.exe` exists (the folder holds `zig.exe` and `lib/`).

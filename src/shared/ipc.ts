@@ -26,6 +26,7 @@ export interface KitInfo {
 }
 
 export interface ElectronApi {
+  readonly platform?: string;
   readonly language?: Language;
   saveSettings(key: string, value: unknown): Promise<void>;
   loadSettings(key: string): Promise<unknown>;
