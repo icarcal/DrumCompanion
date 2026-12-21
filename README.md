@@ -5,7 +5,8 @@ DrumCompanion turns an electronic drum kit into a practice rig: it plays realist
 ## Features
 
 - Realistic kit sound from free multisampled drum libraries (velocity layers, round robins, hi-hat choke)
-- Live 3D front view of the kit that reacts to every hit
+- Live 3D view from the drummer's seat: every piece lights up in its own colour and shows how hard you hit it
+- Timeline of your last 8 seconds: a ring on the floor around the kit, a strip below it, or off (**Settings → Timeline**)
 - Tap-each-pad setup that learns your kit's notes, rim/edge zones and hi-hat pedal
 - Hi-hat pedal opens and closes the hi-hat (sound and 3D view)
 - Kit picker with master and per-piece volume
@@ -65,7 +66,7 @@ This downloads every kit listed in `scripts/kits.json` into the `kits/` folder o
 | [MuldjordKit](https://freepats.zenvoid.org/Percussion/acoustic-drum-kit.html) | Natural acoustic | 162 MB | CC BY 4.0 |
 | [Salamander Drumkit](https://archive.org/details/SalamanderDrumkit) | Natural acoustic, deep sampled | 481 MB | CC BY-SA 3.0 |
 
-Then pick a kit in **Settings → Sound**. Each kit's credits show there, and its license file stays in its folder.
+Then pick a kit at the bottom left of the window. Its credits show in **Settings → Sound**, and its license file stays in its folder.
 
 ### Where the app looks for kits
 
@@ -105,7 +106,7 @@ Any drum kit in [SFZ format](https://sfzformat.com/) can be added:
    ```
 
    Use the files in `scripts/kit-mappings/` as examples. A pad with no entry falls back to that drum's `head` sound.
-3. Restart the app and pick the kit in **Settings → Sound**.
+3. Restart the app and pick the kit at the bottom left of the window.
 
 To share a kit with everyone, add its download to `scripts/kits.json` and its mapping to `scripts/kit-mappings/<id>.json` instead; `npm run fetch-kits` does the rest.
 
@@ -114,7 +115,7 @@ To share a kit with everyone, add its download to `scripts/kits.json` and its ma
 - Plug in your kit: the app connects to it automatically (or pick it in Settings → MIDI Device).
 - On first run, follow the pad setup: hit each pad when asked, and press then release the hi-hat pedal. Run it again any time from Settings → Sound → **Run pad setup again**.
 - Turn your drum module's own volume down and listen through the computer's headphones or speakers, so you only hear the sampled kit.
-- Pick a kit and set volumes in Settings → Sound.
+- Pick a kit and set the volume at the bottom left. Volume per piece is in Settings → Sound.
 - Use Learn in the Advanced mapping table to fine-tune single notes.
 - Keyboard fallback:
   - A: Kick

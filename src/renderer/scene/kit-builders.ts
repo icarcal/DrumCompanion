@@ -4,27 +4,29 @@ import { restingMotion, type MotionState } from './hit-motion';
 import type { VisualPiece } from './visual-piece';
 import type { LayoutPiece } from './kit-look';
 
-export interface DrumRig {
+interface Rig {
+  radius: number;
+  topY: number;
+  motion: MotionState;
+}
+export interface DrumRig extends Rig {
   kind: 'drum';
   group: THREE.Group;
   head: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   base: THREE.Vector3;
-  motion: MotionState;
 }
-export interface CymbalRig {
+export interface CymbalRig extends Rig {
   kind: 'cymbal';
   group: THREE.Group;
   baseRot: THREE.Euler;
   mats: THREE.MeshStandardMaterial[];
-  motion: MotionState;
 }
-export interface HihatRig {
+export interface HihatRig extends Rig {
   kind: 'hihat';
   group: THREE.Group;
   top: THREE.Mesh;
   baseRot: THREE.Euler;
   mats: THREE.MeshStandardMaterial[];
-  motion: MotionState;
 }
 export type PieceRig = DrumRig | CymbalRig | HihatRig;
 export type PieceRigs = Partial<Record<VisualPiece, PieceRig>>;
@@ -155,7 +157,7 @@ export class KitBuilder {
     g.position.copy(o.pos);
     g.rotation.set(tilt, yaw, roll, 'YXZ');
     this.root.add(g);
-    this.pieces[id] = { kind: 'drum', group: g, head: top as DrumRig['head'], base: g.position.clone(), motion: restingMotion() };
+    this.pieces[id] = { kind: 'drum', radius: r, topY: depth / 2 + 0.022, group: g, head: top as DrumRig['head'], base: g.position.clone(), motion: restingMotion() };
     tagPiece(g, id, true);
     return g;
   }
@@ -211,7 +213,7 @@ export class KitBuilder {
     counter.position.copy(top.clone().sub(tilter.clone().sub(top).multiplyScalar(0.25)));
     this.rod(top, counter.position, 0.012);
     this.rod(tilter, pos, 0.008);
-    this.pieces[id] = { kind: 'cymbal', group: pivot, baseRot: pivot.rotation.clone(), mats: [m.material], motion: restingMotion() };
+    this.pieces[id] = { kind: 'cymbal', radius: r, topY: 0.008, group: pivot, baseRot: pivot.rotation.clone(), mats: [m.material], motion: restingMotion() };
     tagPiece(pivot, id);
   }
 
@@ -232,7 +234,7 @@ export class KitBuilder {
     this.tripod(x, z, y - 0.07, 0.38, 0.4);
     this.rod(V(x, y - 0.07, z), V(x, y + 0.3, z), 0.006);
     this.hihatPedal(x, z);
-    this.pieces.hihat = { kind: 'hihat', group: pivot, top: topC, baseRot: pivot.rotation.clone(), mats: [topC.material, botC.material], motion: restingMotion() };
+    this.pieces.hihat = { kind: 'hihat', radius: 0.33, topY: HIHAT_BOTTOM_Y + gap + 0.008, group: pivot, top: topC, baseRot: pivot.rotation.clone(), mats: [topC.material, botC.material], motion: restingMotion() };
     tagPiece(pivot, 'hihat');
   }
 

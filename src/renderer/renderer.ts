@@ -1,3 +1,7 @@
+import '@fontsource/barlow/latin-400.css';
+import '@fontsource/barlow/latin-500.css';
+import '@fontsource/barlow/latin-600.css';
+import '@fontsource/barlow-condensed/latin-600.css';
 import './styles/main.css';
 import './styles/settings.css';
 import './styles/mapping-profiles.css';
@@ -34,13 +38,17 @@ import { assessStoredLook } from './looks/stored-look';
 import { languageSelect } from './ui/language-select';
 import type { Language } from '../shared/language';
 import { language, t, translatePage } from './i18n/i18n';
-import { hideSplash, loadFonts, nextFrames } from './ui/splash';
+import { hideSplash, nextFrames } from './ui/splash';
+import { HitNumbers } from './ui/hit-numbers';
+import { timelinePicker } from './ui/timeline-picker';
+import { TimelineStrip } from './ui/timeline-strip';
+import { HitLog, type TimelineMode, parseTimelineMode } from './timeline/timeline';
+import { visualFor } from './scene/visual-piece';
 import { LatencyReadout } from './ui/latency-readout';
 import { lookPresets } from './looks/look-presets-store';
 import { type StoredRead, debounced, load, read, save, saverWithBackup } from './storage/settings-store';
 
 translatePage(document);
-loadFonts();
 
 const KEYBOARD_MAP: Record<string, DrumPieceId> = {
 	a: 'kick',
@@ -60,12 +68,14 @@ const kitContainer = document.getElementById('kit-container');
 const deviceOverlay = document.getElementById('device-overlay');
 const statusPill = document.getElementById('device-status');
 const statusNote = document.getElementById('device-name');
-const lastHit = document.getElementById('last-hit');
+const quickSound = document.getElementById('quick-sound');
+const actions = document.getElementById('actions');
+const stripHost = document.getElementById('strip');
 const settingsRoot = document.getElementById('settings-root');
 const kitFrame = kitContainer?.parentElement;
 const toolbar = document.getElementById('toolbar');
 
-if (!app || !kitContainer || !kitFrame || !deviceOverlay || !statusPill || !statusNote || !lastHit || !settingsRoot || !toolbar) {
+if (!app || !kitContainer || !kitFrame || !deviceOverlay || !statusPill || !statusNote || !settingsRoot || !toolbar || !quickSound || !actions || !stripHost) {
 	throw new Error('Missing required DOM elements for DrumCompanion.');
 }
 
@@ -77,14 +87,17 @@ const nativeAudio = window.nativeAudio ? new NativeAudioEngine(createIpcBridge(w
 let nativeStatus: NativeStatus = 'missing';
 
 const latency = new LatencyReadout(toolbar);
-const scene = new StageScene(kitContainer);
-new TipsButton(kitFrame, t('Mapping tips'), [
+const hitLog = new HitLog();
+const scene = new StageScene(kitContainer, hitLog);
+const strip = new TimelineStrip(stripHost, hitLog);
+const hitNumbers = new HitNumbers(kitContainer);
+new TipsButton(actions, t('Mapping tips'), [
 	t('Your kit connects by itself when it is plugged in.'),
 	t('Settings → Sound → Run pad setup again: hit each pad when asked, then press and release the hi-hat pedal.'),
 	t('Save your mapping as a profile in Settings → Mapping profiles, and switch between profiles any time.'),
 	t('Settings → Advanced: use Learn and hit a pad to fix a single note.'),
 	t('Turn the drum module volume down and listen through the computer.'),
-	t('No kit plugged in? Play with A S D J K L, Space and R.'),
+	t('No kit plugged in? Play with the keyboard: A kick, S snare, D hi-hat, J high tom, K mid tom, L low tom, Space crash, R ride.'),
 ]);
 
 const setupOverlay = new PadSetupOverlay(kitFrame, (piece) => scene.highlight(piece));
@@ -121,10 +134,15 @@ const showDevice = (connected: boolean, label: string, state: 'ok' | 'warn' | 'e
 	setupOverlay.setDisconnected(!connected);
 };
 
-const updateLastHit = (hit: PadHit, velocity: number): void => {
+const pieceLabel = (hit: PadHit): string => {
 	const name = pieceNameById.get(hit.piece) ?? hit.piece;
-	const zone = hit.zone === 'head' ? '' : ` ${t(hit.zone)}`;
-	lastHit.textContent = t('{piece} (velocity {velocity})', { piece: `${name}${zone}`, velocity });
+	return hit.zone === 'head' ? name : `${name} ${t(hit.zone)}`;
+};
+
+const setTimeline = (mode: TimelineMode): void => {
+	app.dataset.timeline = mode;
+	scene.setTimeline(mode);
+	strip.setVisible(mode === 'strip');
 };
 
 const changeLanguage = async (next: Language): Promise<void> => {
@@ -181,7 +199,7 @@ const setupSound = async (): Promise<void> => {
 	if (initialKit) soundValues.kitId = initialKit.id;
 
 	if (nativeAudio) nativeStatus = await nativeAudio.status();
-	soundSettings = new SoundSettings(soundContainer, kits, soundValues, () => engines.audio.listOutputDevices());
+	soundSettings = new SoundSettings(soundContainer, kits, soundValues, () => engines.audio.listOutputDevices(), quickSound);
 	soundSettings.render();
 	soundSettings.setNativeStatus(nativeStatus);
 	soundSettings.setError(listError);
@@ -207,7 +225,7 @@ const setupLook = (storedLook: StoredRead, storedPresets: StoredRead): KitCustom
 	const presets = lookPresets.assess(storedPresets);
 	const customizer = new KitCustomizer({
 		root: settingsRoot,
-		toggleHost: toolbar,
+		toggleHost: actions,
 		canvasHost: kitContainer,
 		scene,
 		look,
@@ -227,10 +245,13 @@ const setupLook = (storedLook: StoredRead, storedPresets: StoredRead): KitCustom
 	return customizer;
 };
 
-const playHit = (hit: PadHit, velocity: number): void => {
+const playHit = (hit: PadHit, velocity: number, time = performance.now()): void => {
 	engines.audio.play(hit, velocity);
+	const piece = visualFor(hit.piece);
+	hitLog.add(piece, velocity, time);
 	scene.hit(hit.piece, velocity);
-	updateLastHit(hit, velocity);
+	strip.hit(pieceLabel(hit), piece, velocity);
+	hitNumbers.show(piece, velocity, scene.screenPoint(piece));
 };
 
 const openSetup = (): void => {
@@ -305,7 +326,7 @@ const setupMidi = async (): Promise<void> => {
 		}
 		const hit = resolveHit(padMap, event.note, hihat, soundValues.hihatThreshold);
 		if (hit) {
-			playHit(hit, event.velocity);
+			playHit(hit, event.velocity, event.timestamp);
 			latency.record(event.timestamp, engines.audio.outputLatencyMs());
 		}
 		mappingEditor?.handleMidiNote(event.note);
@@ -326,15 +347,18 @@ const init = async (): Promise<void> => {
 	attachKeyboardFallback();
 
 	const painted = nextFrames(2);
-	const [storedPadMap, storedSound, storedProfiles, storedActiveProfile, storedLook, storedLookPresets] = await Promise.all([
+	const [storedPadMap, storedSound, storedProfiles, storedActiveProfile, storedLook, storedLookPresets, storedTimeline] = await Promise.all([
 		loadPadMap(),
 		load('soundSettings'),
 		read('mappingProfiles'),
 		load('activeMappingProfile'),
 		read('kitLook'),
 		read('kitLookPresets'),
+		load('timeline'),
 	]);
 	const customizer = setupLook(storedLook, storedLookPresets);
+	const timeline = parseTimelineMode(storedTimeline);
+	setTimeline(timeline);
 	await painted;
 	scene.render();
 	void nextFrames(2).then(hideSplash);
@@ -365,7 +389,13 @@ const init = async (): Promise<void> => {
 	if (activeProfile && JSON.stringify(activeProfile.padMap) !== JSON.stringify(serializePadMap(padMap))) {
 		profilesPanel.setModified(true);
 	}
-	const settings = new SettingsPanel(settingsRoot, deviceSelector, soundContainer, mappingEditor, profilesContainer, toolbar, languageSelect(language, changeLanguage));
+	const settings = new SettingsPanel(settingsRoot, deviceSelector, soundContainer, mappingEditor, profilesContainer, actions, [
+		[t('Language'), languageSelect(language, changeLanguage)],
+		[t('Timeline'), timelinePicker(timeline, (mode) => {
+			setTimeline(mode);
+			void save('timeline', mode);
+		})],
+	]);
 	customizer.onOpen(() => settings.close());
 	settings.onOpen(() => customizer.close());
 

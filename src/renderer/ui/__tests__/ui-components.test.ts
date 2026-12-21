@@ -426,7 +426,7 @@ describe('SettingsPanel', () => {
   it('renders a toggle button with gear icon', () => {
     const toggleBtn = container.querySelector('.settings-toggle');
     expect(toggleBtn).not.toBeNull();
-    expect(toggleBtn!.textContent).toContain('\u2699');
+    expect(toggleBtn!.textContent).toBe('Settings');
   });
 
   it('toggle opens the panel', () => {

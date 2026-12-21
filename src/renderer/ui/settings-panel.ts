@@ -16,13 +16,13 @@ export class SettingsPanel {
     private readonly mappingEditor: MappingEditor,
     profilesContainer?: HTMLElement,
     toggleHost: HTMLElement = container,
-    languagePicker?: HTMLElement,
+    general: [title: string, content: HTMLElement][] = [],
   ) {
-    this.toggleBtn = button('settings-toggle', '\u2699', () => this.toggle(), t('Settings'));
+    this.toggleBtn = button('settings-toggle', t('Settings'), () => this.toggle(), t('Settings'));
     toggleHost.appendChild(this.toggleBtn);
 
     this.panel.appendChild(el('h2', 'settings-heading', t('Settings')));
-    if (languagePicker) this.section(t('Language'), languagePicker);
+    for (const [title, content] of general) this.section(title, content);
     this.section(t('MIDI Device'), deviceSelector.element, 'device-selector-wrapper');
     this.section(t('Sound'), soundContainer);
     if (profilesContainer) this.section(t('Mapping profiles'), profilesContainer);

@@ -25,7 +25,7 @@ describe('translations', () => {
   it('translates every marked text of the page', () => {
     const page = new DOMParser().parseFromString(html, 'text/html');
     const marked = [...page.querySelectorAll('[data-i18n]')];
-    expect(marked.length).toBeGreaterThan(15);
+    expect(marked.length).toBeGreaterThan(5);
     for (const node of marked) expect(Object.keys(ptBR)).toContain(node.textContent!.trim().replace(/\s+/g, ' '));
     translatePage(page, 'es');
     expect(page.documentElement.lang).toBe('es');

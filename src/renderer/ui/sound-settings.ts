@@ -87,6 +87,7 @@ export class SoundSettings {
     private readonly kits: KitInfo[],
     values: SoundSettingsValues,
     private readonly listDevices: () => Promise<OutputDevice[]> = async () => [],
+    private readonly quickHost?: HTMLElement,
   ) {
     this.values = { ...values, pieces: { ...values.pieces } };
     this.activeEngine = values.audioEngine;
@@ -100,11 +101,13 @@ export class SoundSettings {
 
   render(): void {
     const root = el('div', 'sound-settings');
+    const quick = this.quickHost ?? root;
+    this.quickHost?.replaceChildren();
 
     if (this.kits.length === 0) {
       const msg = el('p', 'sound-no-kits', `${t('No kits found: run')} `);
       msg.appendChild(el('code', '', 'npm run fetch-kits'));
-      root.appendChild(msg);
+      quick.appendChild(msg);
     } else {
       const select = el('select', 'kit-select');
       this.kitSelect = select;
@@ -116,9 +119,9 @@ export class SoundSettings {
         this.values.kitId = select.value;
         this.emit();
       });
-      root.appendChild(this.row(t('Kit'), select));
+      quick.appendChild(this.row(t('Kit'), select));
     }
-    root.append(this.loadingEl, this.errorEl);
+    quick.append(this.loadingEl, this.errorEl);
 
     root.append(this.engineRow(), this.engineNoteEl, this.engineWarningEl, this.engineMissingEl, this.engineReasonEl);
 
@@ -139,7 +142,7 @@ export class SoundSettings {
     navigator.mediaDevices?.addEventListener?.('devicechange', this.onDeviceChange);
     void this.refreshDevices();
 
-    root.appendChild(
+    quick.appendChild(
       this.row(
         t('Master volume'),
         this.slider('master-volume', 0, 100, Math.round(this.values.master * 100), (v) => {

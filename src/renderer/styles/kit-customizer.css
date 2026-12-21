@@ -1,47 +1,15 @@
 .kc-toggle {
-  height: 44px;
-  padding: 0 18px 0 15px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid var(--stroke);
-  border-radius: 999px;
-  background: var(--panel-glass);
-  color: #e0e0e0;
-  font: 600 13px/1 var(--font-body);
-  letter-spacing: 0.02em;
-  cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
-}
-
-.kc-toggle svg {
-  color: var(--accent);
-  transition: transform 0.25s ease;
+  background: var(--text);
+  color: #141315;
 }
 
 .kc-toggle:hover {
-  background: rgba(39, 51, 59, 0.9);
+  background: #fff;
 }
-
-.kc-toggle:hover svg {
-  transform: rotate(-14deg);
-}
-
-.kc-toggle.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-}
-
-.kc-toggle.active svg {
-  color: var(--on-accent);
-}
-
 
 .kc-drawer {
   position: fixed;
-  top: 72px;
+  top: 16px;
   right: 16px;
   bottom: 16px;
   width: 404px;
@@ -51,8 +19,8 @@
   flex-direction: column;
   border-radius: 20px;
   border: 1px solid rgba(255, 255, 255, 0.09);
-  background: linear-gradient(180deg, rgba(27, 37, 46, 0.97), rgba(17, 24, 32, 0.98) 140px);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  background: rgba(20, 19, 21, 0.97);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(14px);
   color: var(--text);
   font-family: var(--font-body);
@@ -229,7 +197,7 @@
   margin: -4px 0 10px;
   font-size: 12px;
   line-height: 1.4;
-  color: rgba(159, 176, 187, 0.75);
+  color: var(--text-muted);
 }
 
 .kc-row {
@@ -253,7 +221,7 @@
 
 .kc-label {
   font-size: 12.5px;
-  color: #c9d3da;
+  color: #d2cdc5;
 }
 
 .kc-seg {
@@ -423,7 +391,7 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #d9dee2;
+  background: #ddd9d2;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
   transition: transform 0.18s;
 }

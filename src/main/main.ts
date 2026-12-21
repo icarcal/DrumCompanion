@@ -36,7 +36,7 @@ const createWindow = (): void => {
     height: 800,
     minWidth: 900,
     minHeight: 600,
-    backgroundColor: '#0f1a1f',
+    backgroundColor: '#08080a',
     ...(app.isPackaged ? {} : { icon: `${devRoot}/assets/icon.png` }),
     webPreferences: {
       preload: MAIN_WINDOW_PRELOAD_WEBPACK_ENTRY,

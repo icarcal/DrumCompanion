@@ -1,22 +1,21 @@
-.settings-toggle {
-  width: 44px;
-  height: 44px;
-  border: 1px solid var(--stroke);
-  border-radius: 50%;
-  background: var(--panel-glass);
-  color: var(--text);
-  font-size: 22px;
-  cursor: pointer;
-  display: flex;
+.settings-toggle,
+.kc-toggle {
+  height: 40px;
+  padding: 0 18px;
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  transition: background-color 0.2s ease, transform 0.2s ease;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  gap: 8px;
+  border: 0;
+  border-radius: 20px;
+  background: rgba(58, 55, 60, 0.75);
+  color: var(--text);
+  font: 600 14px/1 var(--font-body);
+  cursor: pointer;
+  transition: background-color 0.2s ease;
 }
 
 .settings-toggle:hover {
-  background: rgba(39, 51, 59, 0.9);
-  transform: rotate(30deg);
+  background: rgba(82, 78, 85, 0.85);
 }
 
 .settings-panel {
@@ -216,14 +215,14 @@
   }
 }
 
-.settings-panel select {
+:is(.settings-panel, .quick-sound) select {
   width: 100%;
   height: 38px;
   padding: 0 36px 0 12px;
   border: 1px solid var(--stroke);
   border-radius: 10px;
   background-color: rgba(255, 255, 255, 0.04);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='none' stroke='%239fb0bb' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round' d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='none' stroke='%23a8a39c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round' d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 12px center;
   color: var(--text);
@@ -236,25 +235,33 @@
   transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.settings-panel select:hover {
+:is(.settings-panel, .quick-sound) select:hover {
   border-color: rgba(255, 255, 255, 0.18);
   background-color: rgba(255, 255, 255, 0.06);
 }
 
-.settings-panel select:focus-visible,
-.settings-panel select:focus {
+:is(.settings-panel, .quick-sound) select:focus-visible,
+:is(.settings-panel, .quick-sound) select:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-.settings-panel select:disabled {
+:is(.settings-panel, .quick-sound) select:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-.settings-panel select option {
+:is(.settings-panel, .quick-sound) select option {
   background: var(--panel);
   color: var(--text);
+}
+
+.timeline-picker .output-hint {
+  margin-top: 8px;
+}
+
+.quick-sound .sound-row select {
+  background-color: rgba(20, 19, 21, 0.85);
 }
 
 .output-hint,

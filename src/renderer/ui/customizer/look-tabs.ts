@@ -186,7 +186,7 @@ export function logoTab(ctx: Ctx): HTMLElement {
 
 export function stageTab(ctx: Ctx): HTMLElement {
   const root = el('div', 'kc-tab-body');
-  const rug = section(t('Rug & floor'), t('Darker rug colors look most natural.'));
+  const rug = section(t('Rug & floor'), t('Darker rug colors look most natural. The ring timeline takes the place of the rug.'));
   rug.append(
     segmented(ctx, t('Rug'), 'stage.rugPattern', RUG_PATTERNS, RUG_NAMES, (l) => l.stage.rugPattern, (l, v) => (l.stage.rugPattern = v)),
     colorField(ctx, t('Rug color'), 'stage.rugColor', (l) => l.stage.rugColor, (l, v) => (l.stage.rugColor = v)),

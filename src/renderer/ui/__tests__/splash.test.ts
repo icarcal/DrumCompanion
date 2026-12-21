@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { hideSplash, loadFonts, nextFrames } from '../splash';
+import { hideSplash, nextFrames } from '../splash';
 
 const renderer = path.join(__dirname, '..', '..');
 
@@ -32,12 +32,10 @@ describe('splash', () => {
     frame.mockRestore();
   });
 
-  it('loads web fonts from a link, so no stylesheet waits for the network', () => {
-    loadFonts();
-    expect(document.head.querySelector<HTMLLinkElement>('link[rel="stylesheet"]')?.href).toContain('fonts.googleapis.com');
+  it('never waits for a stylesheet from the network', () => {
     const styles = path.join(renderer, 'styles');
     for (const file of fs.readdirSync(styles)) {
-      expect(fs.readFileSync(path.join(styles, file), 'utf8')).not.toMatch(/@import url\(['"]?http/);
+      expect(fs.readFileSync(path.join(styles, file), 'utf8')).not.toMatch(/https?:\/\/fonts/);
     }
   });
 });

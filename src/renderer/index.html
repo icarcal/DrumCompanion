@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>DrumCompanion</title>
     <style>
-      html { background: #0f1a1f; }
+      html { background: #08080a; }
       #splash {
         position: fixed;
         inset: 0;
@@ -14,8 +14,8 @@
         place-content: center;
         justify-items: center;
         gap: 18px;
-        background: #0f1a1f;
-        color: #eef2f4;
+        background: #08080a;
+        color: #f3f1ec;
         font: 600 26px 'Segoe UI', sans-serif;
       }
       #splash i {
@@ -38,15 +38,19 @@
   </head>
   <body>
     <div id="splash">DrumCompanion<i></i></div>
-    <div id="app" class="app">
-      <header class="app-header">
-        <div class="title-block">
-          <p class="eyebrow" data-i18n>MIDI Drum Visualizer</p>
-          <h1>DrumCompanion</h1>
-          <p class="subtitle" data-i18n>
-            Realistic kit sound and a live 3D view of your playing.
-          </p>
+    <div id="app" class="app" data-timeline="ring">
+      <main class="kit-frame">
+        <div id="kit-container" class="kit-container"></div>
+        <div id="device-overlay" class="device-overlay visible">
+          <div class="overlay-card">
+            <h2 data-i18n>No MIDI device connected</h2>
+            <p data-i18n>Plug in your kit and choose it in Settings to begin.</p>
+            <div class="overlay-keyboard" data-i18n>
+              Keyboard mode: A, S, D, J, K, L, Space, R
+            </div>
+          </div>
         </div>
+        <h1 class="wordmark">DrumCompanion</h1>
         <div id="toolbar" class="toolbar">
           <div class="device-chip" aria-live="polite">
             <span class="status-label" data-i18n>Input</span>
@@ -58,47 +62,10 @@
             </span>
           </div>
         </div>
-      </header>
-
-      <main class="app-main">
-        <section class="kit-panel">
-          <div class="kit-frame">
-            <div id="kit-container" class="kit-container"></div>
-            <div id="device-overlay" class="device-overlay visible">
-              <div class="overlay-card">
-                <h2 data-i18n>No MIDI device connected</h2>
-                <p data-i18n>Plug in your kit and choose it in Settings to begin.</p>
-                <div class="overlay-keyboard" data-i18n>
-                  Keyboard mode: A, S, D, J, K, L, Space, R
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <aside class="info-panel">
-          <div class="info-card">
-            <h2 data-i18n>Last hit</h2>
-            <p id="last-hit" class="info-value">--</p>
-            <p class="info-note" data-i18n>Velocity and piece name update on every note.</p>
-          </div>
-
-          <div class="info-card">
-            <h2 data-i18n>Quick keys</h2>
-            <ul class="key-list">
-              <li><span class="key">A</span> <span data-i18n>Kick</span></li>
-              <li><span class="key">S</span> <span data-i18n>Snare</span></li>
-              <li><span class="key">D</span> <span data-i18n>Hi-hat</span></li>
-              <li><span class="key">J</span> <span data-i18n>High tom</span></li>
-              <li><span class="key">K</span> <span data-i18n>Mid tom</span></li>
-              <li><span class="key">L</span> <span data-i18n>Low tom</span></li>
-              <li><span class="key" data-i18n>Space</span> <span data-i18n>Crash</span></li>
-              <li><span class="key">R</span> <span data-i18n>Ride</span></li>
-            </ul>
-          </div>
-
-        </aside>
+        <div id="quick-sound" class="quick-sound"></div>
+        <div id="actions" class="actions"></div>
       </main>
+      <section id="strip" class="strip" hidden></section>
     </div>
 
     <div id="settings-root"></div>

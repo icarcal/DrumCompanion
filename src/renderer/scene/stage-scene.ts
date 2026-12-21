@@ -12,12 +12,24 @@ import { DEFAULT_LOOK, parseKitLook, type KitLook, type LayoutPiece } from './ki
 import { hitMotion, isResting, stepMotion } from './hit-motion';
 import { mergeStaticMeshes } from './merge-meshes';
 import { visualFor, type VisualPiece } from './visual-piece';
+import { GrooveRing } from './groove-ring';
+import { PieceAccent } from './piece-accent';
+import { type HitLog, PIECE_COLORS, type TimelineMode } from '../timeline/timeline';
 
 const HIHAT_GAP_CLOSED = 0.004;
 const HIHAT_GAP_OPEN = 0.04;
 const HIHAT_GAP_DEFAULT = 0.026;
 const DIM = 0.7;
 const PAINT_INTERVAL_MS = 50;
+const RING_SIDE_LIGHT = 0.2;
+
+interface View {
+  position: [number, number, number];
+  target: [number, number, number];
+  fov: number;
+}
+const RING_VIEW: View = { position: [0, 3.95, 4.35], target: [0, 0.36, 0.22], fov: 50 };
+const SEAT_VIEW: View = { position: [0, 2.95, 3.4], target: [0, 0.7, -0.35], fov: 54 };
 
 type DimmableMaterial = THREE.MeshStandardMaterial & { userData: { baseColor?: THREE.Color } };
 
@@ -26,7 +38,7 @@ export class StageScene {
   private composer: EffectComposer | null = null;
   private controls: OrbitControls | null = null;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
+  private readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
   private pieces: PieceRigs = {};
   private readonly owners = new Map<string, DimmableMaterial[]>();
   private spot: THREE.SpotLight | null = null;
@@ -42,8 +54,13 @@ export class StageScene {
   private needsDraw = true;
   private lastPaint = -Infinity;
   private readonly raycaster = new THREE.Raycaster();
+  private readonly ring: GrooveRing;
+  private readonly accents = new Map<VisualPiece, PieceAccent>();
+  private timeline: TimelineMode = 'ring';
 
-  constructor(private readonly container: HTMLElement) {}
+  constructor(private readonly container: HTMLElement, log: HitLog) {
+    this.ring = new GrooveRing(log);
+  }
 
   render(): void {
     if (this.renderer) return;
@@ -69,15 +86,13 @@ export class StageScene {
     room.dispose();
     scene.environmentIntensity = 0.35;
 
-    camera.position.set(0, 2.0, 6.6);
     const controls = new OrbitControls(camera, canvas);
     this.controls = controls;
-    controls.target.set(0, 1.05, 0);
     controls.enableDamping = true;
     controls.minAzimuthAngle = -0.7;
     controls.maxAzimuthAngle = 0.7;
-    controls.minPolarAngle = 1.0;
-    controls.maxPolarAngle = 1.52;
+    controls.minPolarAngle = 0.7;
+    controls.maxPolarAngle = 1.4;
     controls.enableZoom = false;
     controls.enablePan = false;
 
@@ -90,8 +105,14 @@ export class StageScene {
     tuneEnv(scene);
     this.splitMaterialsByOwner();
     mergeStaticMeshes(scene);
+    for (const [id, rig] of Object.entries(this.pieces)) {
+      this.accents.set(id as VisualPiece, new PieceAccent(rig, PIECE_COLORS[id as VisualPiece]));
+    }
+    scene.add(this.ring.group);
+    this.setTimeline(this.timeline);
     this.applier = new LookApplier(scene, this.lights as LookLights, this.layouts);
     this.applier.apply(this.look, true);
+    this.makeRoomForRing();
     this.lookDirty = false;
     this.highlight(this.highlighted);
 
@@ -104,6 +125,28 @@ export class StageScene {
     this.resize();
     this.lastTime = performance.now();
     renderer.setAnimationLoop(() => this.frame());
+  }
+
+  setTimeline(mode: TimelineMode): void {
+    this.timeline = mode;
+    const ring = mode === 'ring';
+    this.ring.group.visible = ring;
+    for (const accent of this.accents.values()) accent.showOutline(mode !== 'off');
+    const view = ring ? RING_VIEW : SEAT_VIEW;
+    this.camera.position.set(...view.position);
+    this.camera.fov = view.fov;
+    this.camera.updateProjectionMatrix();
+    this.controls?.target.set(...view.target);
+    this.controls?.update();
+    this.lookDirty = true;
+    this.needsDraw = true;
+  }
+
+  screenPoint(piece: VisualPiece): { x: number; y: number } | null {
+    const rig = this.pieces[piece];
+    if (!rig || !this.layouts[piece]?.group.visible) return null;
+    const point = rig.group.localToWorld(new THREE.Vector3(0, rig.topY, 0)).project(this.camera);
+    return { x: ((point.x + 1) / 2) * this.container.clientWidth, y: ((1 - point.y) / 2) * this.container.clientHeight };
   }
 
   hit(piece: DrumPieceId, velocity: number): void {
@@ -251,6 +294,15 @@ export class StageScene {
     this.needsDraw = true;
   }
 
+  private makeRoomForRing(): void {
+    if (this.timeline !== 'ring') return;
+    const rug = this.scene.getObjectByName('rug');
+    if (rug) rug.visible = false;
+    if (!this.lights) return;
+    this.lights.rimL.intensity *= RING_SIDE_LIGHT;
+    this.lights.rimR.intensity *= RING_SIDE_LIGHT;
+  }
+
   private frame(): void {
     const now = performance.now();
     const dt = Math.min((now - this.lastTime) / 1000, 0.05);
@@ -263,19 +315,22 @@ export class StageScene {
       const r = this.applier.apply(this.look, now - this.lastPaint >= PAINT_INTERVAL_MS);
       if (r.painted) this.lastPaint = now;
       this.lookDirty = !r.complete;
+      this.makeRoomForRing();
       this.highlight(this.highlighted);
     }
     if (moving) this.animatePieces(dt);
     const cameraMoved = this.controls?.update() ?? false;
-    if (!moving && !cameraMoved && !this.needsDraw) return;
+    const ringMoving = this.timeline === 'ring' && this.ring.update(now);
+    if (!moving && !cameraMoved && !ringMoving && !this.needsDraw) return;
     this.needsDraw = false;
     this.composer?.render();
   }
 
   private animatePieces(dt: number): void {
-    for (const rig of Object.values(this.pieces)) {
+    for (const [id, rig] of Object.entries(this.pieces)) {
       const f = stepMotion(rig.kind, rig.motion, dt);
       rig.motion = f.state;
+      this.accents.get(id as VisualPiece)?.update(f.state);
       if (rig.kind === 'drum') {
         rig.group.position.set(rig.base.x, rig.base.y + f.offsetY, rig.base.z);
         rig.head.material.emissiveIntensity = f.flash;
