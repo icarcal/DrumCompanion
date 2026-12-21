@@ -1,6 +1,7 @@
 import type { DeviceSelector } from './device-selector';
 import type { MappingEditor } from './mapping-editor';
 import { button, el } from './dom';
+import { t } from '../i18n/i18n';
 
 export class SettingsPanel {
   private readonly panel = el('div', 'settings-panel');
@@ -15,15 +16,17 @@ export class SettingsPanel {
     private readonly mappingEditor: MappingEditor,
     profilesContainer?: HTMLElement,
     toggleHost: HTMLElement = container,
+    languagePicker?: HTMLElement,
   ) {
-    this.toggleBtn = button('settings-toggle', '\u2699', () => this.toggle(), 'Settings');
+    this.toggleBtn = button('settings-toggle', '\u2699', () => this.toggle(), t('Settings'));
     toggleHost.appendChild(this.toggleBtn);
 
-    this.panel.appendChild(el('h2', 'settings-heading', 'Settings'));
-    this.section('MIDI Device', deviceSelector.element, 'device-selector-wrapper');
-    this.section('Sound', soundContainer);
-    if (profilesContainer) this.section('Mapping profiles', profilesContainer);
-    this.section('Advanced: MIDI Mapping', mappingEditor.element, 'mapping-editor-wrapper');
+    this.panel.appendChild(el('h2', 'settings-heading', t('Settings')));
+    if (languagePicker) this.section(t('Language'), languagePicker);
+    this.section(t('MIDI Device'), deviceSelector.element, 'device-selector-wrapper');
+    this.section(t('Sound'), soundContainer);
+    if (profilesContainer) this.section(t('Mapping profiles'), profilesContainer);
+    this.section(t('Advanced: MIDI Mapping'), mappingEditor.element, 'mapping-editor-wrapper');
     container.appendChild(this.panel);
 
     document.addEventListener('pointerdown', this.handleOutsidePointer);

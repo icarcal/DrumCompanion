@@ -5,6 +5,7 @@ import type { NativeMode, NativeStatus } from '../../shared/ipc';
 import { DRUM_PIECES } from '../drums/drum-map';
 import { NativeEngineError, NativeFailure } from './native-audio-engine';
 import { AudioEngineMode, NATIVE_MODE_FOR, activateMode, failureReason, fallbackFor, translateDeviceId } from './engine-switch';
+import { t } from '../i18n/i18n';
 
 export interface ControllerUi {
   setEngineBusy(busy: boolean, lockPickers: boolean): void;
@@ -149,7 +150,7 @@ export class EngineController {
       if (error instanceof NativeEngineError && this.mode !== 'standard') {
         this.onNativeFailure(error.failure, error.message, error.device ?? null);
       } else {
-        this.deps.ui()?.setError('Could not switch to that output device; using the system default.');
+        this.deps.ui()?.setError(t('Could not switch to that output device; using the system default.'));
       }
     }
     this.deps.resetLatency();

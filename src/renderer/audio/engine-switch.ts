@@ -3,14 +3,15 @@ import { findDevice, normalizeDeviceLabel } from '../../shared/device-label';
 import { messageOf } from '../../shared/errors';
 import type { NativeMode, NativeStatus } from '../../shared/ipc';
 import { NativeEngineError, NativeFailure } from './native-audio-engine';
+import { t } from '../i18n/i18n';
 
 export const AUDIO_ENGINE_MODES = ['standard', 'low', 'ultra'] as const;
 export type AudioEngineMode = (typeof AUDIO_ENGINE_MODES)[number];
 
 export const AUDIO_ENGINE_LABELS: Record<AudioEngineMode, string> = {
-  standard: 'Standard',
-  low: 'Low latency',
-  ultra: 'Ultra low',
+  standard: t('Standard'),
+  low: t('Low latency'),
+  ultra: t('Ultra low'),
 };
 
 export const NATIVE_MODE_FOR: Record<Exclude<AudioEngineMode, 'standard'>, NativeMode> = {
@@ -19,8 +20,8 @@ export const NATIVE_MODE_FOR: Record<Exclude<AudioEngineMode, 'standard'>, Nativ
 };
 
 export const NATIVE_STATUS_TEXT: Record<Exclude<NativeStatus, 'ready'>, string> = {
-  missing: 'Native engine not built (npm run build:engine)',
-  unsupported: 'Low latency modes are Windows-only',
+  missing: t('Native engine not built (npm run build:engine)'),
+  unsupported: t('Low latency modes are Windows-only'),
 };
 
 export function isAudioEngineMode(v: unknown): v is AudioEngineMode {
@@ -39,20 +40,25 @@ export function failureReason(
   next: AudioEngineMode,
   device: string | null = null,
 ): string {
-  const using = AUDIO_ENGINE_LABELS[next];
+  const engine = AUDIO_ENGINE_LABELS[next];
   switch (failure) {
     case 'missing':
-      return `${NATIVE_STATUS_TEXT.missing}. Using ${using}.`;
+      return t('{problem}. Using {engine}.', { problem: NATIVE_STATUS_TEXT.missing, engine });
     case 'unsupported':
-      return `${NATIVE_STATUS_TEXT.unsupported}. Using ${using}.`;
+      return t('{problem}. Using {engine}.', { problem: NATIVE_STATUS_TEXT.unsupported, engine });
     case 'crashed':
-      return `The native engine stopped unexpectedly. Using ${using}; pick the mode again to retry.`;
+      return t('The native engine stopped unexpectedly. Using {engine}; pick the mode again to retry.', { engine });
     case 'timeout':
-      return `The native engine did not answer in time (${detail}). Using ${using}.`;
+      return t('The native engine did not answer in time ({detail}). Using {engine}.', { detail, engine });
     case 'stopped':
-      return `The output device was lost (unplugged?). Using ${using}.`;
+      return t('The output device was lost (unplugged?). Using {engine}.', { engine });
     case 'open-failed':
-      return `${AUDIO_ENGINE_LABELS[mode]} could not open ${device ?? 'the default device'}: ${detail}. Using ${using}.`;
+      return t('{mode} could not open {device}: {detail}. Using {engine}.', {
+        mode: AUDIO_ENGINE_LABELS[mode],
+        device: device ?? t('the default device'),
+        detail,
+        engine,
+      });
   }
 }
 

@@ -5,6 +5,7 @@ import type { KitInfo, NativeStatus } from '../../shared/ipc';
 import { isObj, num } from '../../shared/parse';
 import { button, el, option } from './dom';
 import { AUDIO_ENGINE_LABELS, AUDIO_ENGINE_MODES, AudioEngineMode, NATIVE_STATUS_TEXT, isAudioEngineMode } from '../audio/engine-switch';
+import { t } from '../i18n/i18n';
 
 export interface SoundSettingsValues {
   kitId: string | null;
@@ -47,14 +48,14 @@ export function parseSoundSettings(data: unknown): SoundSettingsValues {
 }
 
 const ULTRA_WARNING =
-  'Ultra low takes over the output device: other sound on it (YouTube, Spotify) is muted while it is on.';
+  t('Ultra low takes over the output device: other sound on it (YouTube, Spotify) is muted while it is on.');
 
 let idSeq = 0;
 
 const ENGINE_NOTES: Record<AudioEngineMode, string> = {
-  standard: 'Built-in browser audio. Works with every output.',
-  low: 'Other apps keep playing.',
-  ultra: 'Takes over the output device: other sound on it (YouTube, Spotify) is muted while this is on.',
+  standard: t('Built-in browser audio. Works with every output.'),
+  low: t('Other apps keep playing.'),
+  ultra: t('Takes over the output device: other sound on it (YouTube, Spotify) is muted while this is on.'),
 };
 
 export class SoundSettings {
@@ -101,7 +102,7 @@ export class SoundSettings {
     const root = el('div', 'sound-settings');
 
     if (this.kits.length === 0) {
-      const msg = el('p', 'sound-no-kits', 'No kits found: run ');
+      const msg = el('p', 'sound-no-kits', `${t('No kits found: run')} `);
       msg.appendChild(el('code', '', 'npm run fetch-kits'));
       root.appendChild(msg);
     } else {
@@ -115,7 +116,7 @@ export class SoundSettings {
         this.values.kitId = select.value;
         this.emit();
       });
-      root.appendChild(this.row('Kit', select));
+      root.appendChild(this.row(t('Kit'), select));
     }
     root.append(this.loadingEl, this.errorEl);
 
@@ -129,10 +130,10 @@ export class SoundSettings {
     const hint = el(
       'p',
       'output-hint',
-      'Pick the device you listen on. Wired headphones or a fast output lower the delay; watch the Latency readout.',
+      t('Pick the device you listen on. Wired headphones or a fast output lower the delay; watch the Latency readout.'),
     );
-    this.outputMissingEl.textContent = 'Saved device not connected';
-    root.append(this.row('Output device', this.outputSelect), hint, this.outputMissingEl);
+    this.outputMissingEl.textContent = t('Saved device not connected');
+    root.append(this.row(t('Output device'), this.outputSelect), hint, this.outputMissingEl);
     this.updateOutputSelect();
     navigator.mediaDevices?.removeEventListener?.('devicechange', this.onDeviceChange);
     navigator.mediaDevices?.addEventListener?.('devicechange', this.onDeviceChange);
@@ -140,7 +141,7 @@ export class SoundSettings {
 
     root.appendChild(
       this.row(
-        'Master volume',
+        t('Master volume'),
         this.slider('master-volume', 0, 100, Math.round(this.values.master * 100), (v) => {
           this.values.master = v / 100;
         }),
@@ -159,14 +160,14 @@ export class SoundSettings {
 
     root.appendChild(
       this.row(
-        'Hi-hat open threshold',
+        t('Hi-hat open threshold'),
         this.slider('hihat-threshold', 0, 127, this.values.hihatThreshold, (v) => {
           this.values.hihatThreshold = v;
         }),
       ),
     );
 
-    root.appendChild(button('kc-btn run-setup', 'Run pad setup again', () => this.runSetupCb?.()));
+    root.appendChild(button('kc-btn run-setup', t('Run pad setup again'), () => this.runSetupCb?.()));
 
     root.appendChild(this.creditsEl);
     this.container.replaceChildren(root);
@@ -176,7 +177,7 @@ export class SoundSettings {
     const row = el('div', 'sound-row engine-row');
     const seg = el('div', 'kc-seg engine-seg');
     seg.setAttribute('role', 'radiogroup');
-    seg.setAttribute('aria-label', 'Audio engine');
+    seg.setAttribute('aria-label', t('Audio engine'));
     const n = ++idSeq;
     this.engineNoteEl.id = `engine-note-${n}`;
     this.engineWarningEl.id = `engine-warning-${n}`;
@@ -192,7 +193,7 @@ export class SoundSettings {
       seg.appendChild(b);
     }
     this.engineReasonEl.setAttribute('aria-live', 'polite');
-    row.append(el('span', '', 'Audio engine'), seg);
+    row.append(el('span', '', t('Audio engine')), seg);
     this.updateEngineControl();
     return row;
   }
@@ -237,7 +238,7 @@ export class SoundSettings {
     }
     this.engineNoteEl.textContent =
       this.activeEngine === 'ultra' && this.ultraDevice
-        ? `Ultra low has ${this.ultraDevice} to itself: other sound on it (YouTube, Spotify) is muted while this is on.`
+        ? t('Ultra low has {device} to itself: other sound on it (YouTube, Spotify) is muted while this is on.', { device: this.ultraDevice })
         : ENGINE_NOTES[this.activeEngine];
     this.engineWarningEl.hidden = this.activeEngine === 'ultra';
     this.engineMissingEl.hidden = this.nativeStatus === 'ready';
@@ -286,7 +287,7 @@ export class SoundSettings {
   private updateOutputSelect(): void {
     const saved = this.values.outputDeviceId;
     const known = saved !== null && this.devices.some((d) => d.id === saved);
-    const options = [{ id: 'default', label: 'System default' }, ...this.devices].map((d) => option(d.id, d.label));
+    const options = [{ id: 'default', label: t('System default') }, ...this.devices].map((d) => option(d.id, d.label));
     this.outputSelect.replaceChildren(...options);
     this.outputSelect.value = known ? saved : 'default';
     this.outputMissingEl.hidden = saved === null || known || this.devices.length === 0;
@@ -296,7 +297,7 @@ export class SoundSettings {
     this.loadingEl.hidden = p === null;
     if (!p) return;
     const percent = p.total > 0 ? Math.round((p.loaded / p.total) * 100) : 0;
-    this.loadingEl.textContent = `Loading kit… ${percent}%`;
+    this.loadingEl.textContent = t('Loading kit… {percent}%', { percent });
   }
 
   setError(message: string | null): void {

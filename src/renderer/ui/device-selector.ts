@@ -1,6 +1,7 @@
 import type { MIDIDeviceInfo } from '../midi/midi-types';
 import type {} from '../../shared/ipc';
 import { option } from './dom';
+import { t } from '../i18n/i18n';
 
 export class DeviceSelector {
   private select: HTMLSelectElement;
@@ -20,7 +21,7 @@ export class DeviceSelector {
   }
 
   private addDefaultOption(): void {
-    const defaultOpt = option('', 'Select MIDI Device...');
+    const defaultOpt = option('', t('Select MIDI Device...'));
     defaultOpt.disabled = true;
     defaultOpt.selected = true;
     this.select.appendChild(defaultOpt);

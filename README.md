@@ -12,6 +12,7 @@ DrumCompanion turns an electronic drum kit into a practice rig: it plays realist
 - Automatically connects to the first MIDI device it finds
 - Advanced MIDI mapping table with MIDI Learn, plus Yamaha DTX and General MIDI presets
 - Keyboard fallback for quick testing
+- English, Brazilian Portuguese and Spanish (follows Windows, or pick one in Settings)
 
 ## Install (Windows)
 
@@ -124,6 +125,17 @@ To share a kit with everyone, add its download to `scripts/kits.json` and its ma
   - L: Low tom
   - Space: Crash
   - R: Ride
+
+## Languages
+
+The app starts in your Windows language if it has it, otherwise in English. Change it in **Settings → Language**; the window reloads to apply it.
+
+To add a language:
+
+1. Copy `src/renderer/i18n/es.ts` to a new file and translate the texts on the right.
+2. Add its code and name to `LANGUAGES` in `src/shared/language.ts`, and the file to `CATALOGS` in `src/renderer/i18n/i18n.ts`.
+
+The English text is the lookup key, so new text in the code needs an entry in every language file. The type check fails if one is missing.
 
 ## Scripts
 

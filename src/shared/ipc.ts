@@ -1,7 +1,10 @@
+import type { Language } from './language';
+
 export const IPC = {
   saveSettings: 'save-settings',
   loadSettings: 'load-settings',
   listKits: 'list-kits',
+  language: 'language',
   native: {
     status: 'native-audio:status',
     devices: 'native-audio:devices',
@@ -23,6 +26,7 @@ export interface KitInfo {
 }
 
 export interface ElectronApi {
+  readonly language?: Language;
   saveSettings(key: string, value: unknown): Promise<void>;
   loadSettings(key: string): Promise<unknown>;
   listKits(): Promise<KitInfo[]>;

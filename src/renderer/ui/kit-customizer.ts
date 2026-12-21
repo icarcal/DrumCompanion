@@ -7,6 +7,7 @@ import { drumsTab, hardwareTab, headsTab, logoTab, stageTab } from './customizer
 import { layoutTab } from './customizer/layout-tab';
 import { PresetsTab } from './customizer/presets-tab';
 import { LookHistory } from './customizer/look-history';
+import { t } from '../i18n/i18n';
 
 export interface CustomizerScene {
   applyLook(look: KitLook): void;
@@ -27,13 +28,13 @@ export interface KitCustomizerOptions {
 export type CustomizerTab = 'drums' | 'heads' | 'hardware' | 'logo' | 'stage' | 'layout' | 'presets';
 
 const TABS: { id: CustomizerTab; label: string }[] = [
-  { id: 'drums', label: 'Drums' },
-  { id: 'heads', label: 'Heads & cymbals' },
-  { id: 'hardware', label: 'Hardware' },
-  { id: 'logo', label: 'Kick logo' },
-  { id: 'stage', label: 'Stage' },
-  { id: 'layout', label: 'Layout' },
-  { id: 'presets', label: 'Presets' },
+  { id: 'drums', label: t('Drums') },
+  { id: 'heads', label: t('Heads & cymbals') },
+  { id: 'hardware', label: t('Hardware') },
+  { id: 'logo', label: t('Kick logo') },
+  { id: 'stage', label: t('Stage') },
+  { id: 'layout', label: t('Layout') },
+  { id: 'presets', label: t('Presets') },
 ];
 
 const CLICK_SLOP = 5;
@@ -72,21 +73,21 @@ export class KitCustomizer {
     this.look = parseKitLook(opts.look);
     this.presetsTab = new PresetsTab(opts.presets ?? [], () => this.look, (look) => this.replaceLook(look), opts.now);
 
-    this.toggleBtn = button('kc-toggle', '', () => (this.open ? this.close() : this.show()), 'Customize kit');
+    this.toggleBtn = button('kc-toggle', '', () => (this.open ? this.close() : this.show()), t('Customize kit'));
     this.toggleBtn.setAttribute('aria-expanded', 'false');
-    this.toggleBtn.innerHTML = `${BRUSH_ICON}<span>Customize</span>`;
+    this.toggleBtn.innerHTML = `${BRUSH_ICON}<span>${t('Customize')}</span>`;
 
     this.drawer = el('aside', 'kc-drawer');
     this.drawer.setAttribute('role', 'dialog');
-    this.drawer.setAttribute('aria-label', 'Customize kit');
+    this.drawer.setAttribute('aria-label', t('Customize kit'));
     const header = el('header', 'kc-header');
     const titles = el('div', 'kc-titles');
-    titles.append(el('p', 'kc-eyebrow', 'Live preview'), el('h2', 'kc-title', 'Customize kit'));
+    titles.append(el('p', 'kc-eyebrow', t('Live preview')), el('h2', 'kc-title', t('Customize kit')));
     const actions = el('div', 'kc-header-actions');
-    this.undoBtn = this.iconButton('kc-undo', UNDO_ICON, 'Undo', 'Undo (Ctrl+Z)', () => this.undo());
-    const reset = this.iconButton('kc-reset', RESET_ICON, 'Reset', 'Back to the default look', () => this.reset());
-    const close = button('kc-close', '×', () => this.close(), 'Close');
-    close.setAttribute('aria-label', 'Close');
+    this.undoBtn = this.iconButton('kc-undo', UNDO_ICON, t('Undo'), t('Undo (Ctrl+Z)'), () => this.undo());
+    const reset = this.iconButton('kc-reset', RESET_ICON, t('Reset'), t('Back to the default look'), () => this.reset());
+    const close = button('kc-close', '×', () => this.close(), t('Close'));
+    close.setAttribute('aria-label', t('Close'));
     actions.append(this.undoBtn, reset, close);
     header.append(titles, actions);
 

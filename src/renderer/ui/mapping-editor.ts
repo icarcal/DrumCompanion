@@ -1,6 +1,7 @@
 import type { DrumMap, DrumPieceId, DrumMapPreset } from '../drums/drum-types';
 import { DRUM_PIECES, getPresetMap } from '../drums/drum-map';
 import { option } from './dom';
+import { t } from '../i18n/i18n';
 
 export class MappingEditor {
   private currentMap: DrumMap;
@@ -30,7 +31,7 @@ export class MappingEditor {
     presetRow.classList.add('preset-row');
 
     const presetLabel = document.createElement('label');
-    presetLabel.textContent = 'Preset: ';
+    presetLabel.textContent = `${t('Preset')}: `;
     presetLabel.classList.add('preset-label');
 
     const presetSelect = document.createElement('select');
@@ -39,7 +40,7 @@ export class MappingEditor {
     const presets: { value: DrumMapPreset; label: string }[] = [
       { value: 'gm', label: 'General MIDI' },
       { value: 'yamaha-dtx', label: 'Yamaha DTX' },
-      { value: 'custom', label: 'Custom' },
+      { value: 'custom', label: t('Custom') },
     ];
 
     for (const preset of presets) {
@@ -62,7 +63,7 @@ export class MappingEditor {
 
     const thead = document.createElement('thead');
     const headerRow = document.createElement('tr');
-    const headers = ['Drum Piece', 'MIDI Note(s)', 'Actions'];
+    const headers = [t('Drum Piece'), t('MIDI Note(s)'), t('Actions')];
     for (const headerText of headers) {
       const th = document.createElement('th');
       th.textContent = headerText;
@@ -88,7 +89,7 @@ export class MappingEditor {
 
       const actionsCell = document.createElement('td');
       const learnBtn = document.createElement('button');
-      learnBtn.textContent = 'Learn';
+      learnBtn.textContent = t('Learn');
       learnBtn.classList.add('kc-btn', 'learn-btn');
       learnBtn.addEventListener('click', () => {
         this.startMidiLearn(piece.id);

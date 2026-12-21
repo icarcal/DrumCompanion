@@ -12,5 +12,11 @@ export const lookPresets = createNamedList({
   store: (look: KitLook): KitLook => parseKitLook(look),
   parse: (raw) => (isObj(raw) ? parseKitLook(raw) : null),
   limitNames: true,
-  words: { item: 'look', value: 'look', file: 'kit look' },
+  messages: {
+    duplicate: 'A look named "{name}" already exists.',
+    notFound: 'Look not found.',
+    wrongFile: 'That file is not a DrumCompanion kit look.',
+    noName: 'The look file has no name.',
+    invalid: 'The look in that file is invalid.',
+  },
 });

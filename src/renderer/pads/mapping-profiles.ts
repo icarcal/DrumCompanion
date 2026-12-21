@@ -12,5 +12,11 @@ export const mappingProfiles = createNamedList({
   store: (map: PadMap): unknown => serializePadMap(map),
   parse: (raw) => (deserializePadMap(raw) ? raw : null),
   limitNames: false,
-  words: { item: 'profile', value: 'mapping', file: 'mapping' },
+  messages: {
+    duplicate: 'A profile named "{name}" already exists.',
+    notFound: 'Profile not found.',
+    wrongFile: 'That file is not a DrumCompanion mapping.',
+    noName: 'The mapping file has no name.',
+    invalid: 'The mapping in that file is invalid.',
+  },
 });

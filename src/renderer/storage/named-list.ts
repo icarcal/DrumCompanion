@@ -1,5 +1,6 @@
 import { isObj } from '../../shared/parse';
 import type { StoredRead } from './settings-store';
+import { type Message, t } from '../i18n/i18n';
 
 export const MAX_NAME_LENGTH = 60;
 
@@ -21,13 +22,12 @@ export interface NamedListSpec<Input, V, K extends string, L extends string> {
   store: (input: Input) => V;
   parse: (raw: unknown) => V | null;
   limitNames: boolean;
-  words: { item: string; value: string; file: string };
+  messages: { duplicate: Message; notFound: Message; wrongFile: Message; noName: Message; invalid: Message };
 }
 
 const fail = (error: string): Failure => ({ ok: false, error });
 const sameName = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 const shorten = (name: string): string => name.trim().slice(0, MAX_NAME_LENGTH).trim();
-const capital = (s: string): string => s[0].toUpperCase() + s.slice(1);
 
 let idCounter = 0;
 function newId(prefix: string): string {
@@ -48,20 +48,20 @@ export function uniqueName(list: { name: string }[], name: string): string {
 
 export function createNamedList<Input, V, K extends string, L extends string>(spec: NamedListSpec<Input, V, K, L>) {
   type Item = NamedItem<K, V>;
-  const { valueKey, listKey, words } = spec;
+  const { valueKey, listKey, messages } = spec;
   const withValue = (value: V): Record<K, V> => ({ [valueKey]: value }) as Record<K, V>;
 
   function checkName(list: Item[], raw: string, exceptId?: string): { ok: true; name: string } | Failure {
     const name = raw.trim();
-    if (!name) return fail('Enter a name.');
-    if (spec.limitNames && name.length > MAX_NAME_LENGTH) return fail(`Names can be up to ${MAX_NAME_LENGTH} characters.`);
-    if (list.some((p) => p.id !== exceptId && sameName(p.name, name))) return fail(`A ${words.item} named "${name}" already exists.`);
+    if (!name) return fail(t('Enter a name.'));
+    if (spec.limitNames && name.length > MAX_NAME_LENGTH) return fail(t('Names can be up to {max} characters.', { max: MAX_NAME_LENGTH }));
+    if (list.some((p) => p.id !== exceptId && sameName(p.name, name))) return fail(t(messages.duplicate, { name }));
     return { ok: true, name };
   }
 
   function replace(list: Item[], id: string, change: (p: Item) => Item): ListResult<Item> {
     const old = list.find((p) => p.id === id);
-    if (!old) return fail(`${capital(words.item)} not found.`);
+    if (!old) return fail(t(messages.notFound));
     const item = change(old);
     return { ok: true, list: list.map((p) => (p === old ? item : p)), item };
   }
@@ -112,13 +112,13 @@ export function createNamedList<Input, V, K extends string, L extends string>(sp
       try {
         data = JSON.parse(text);
       } catch {
-        return fail('That file is not valid JSON.');
+        return fail(t('That file is not valid JSON.'));
       }
-      if (!isObj(data) || data.format !== spec.format || data.version !== 1) return fail(`That file is not a DrumCompanion ${words.file}.`);
+      if (!isObj(data) || data.format !== spec.format || data.version !== 1) return fail(t(messages.wrongFile));
       const name = typeof data.name === 'string' ? shorten(data.name) : '';
-      if (!name) return fail(`The ${words.value} file has no name.`);
+      if (!name) return fail(t(messages.noName));
       const value = spec.parse(data[valueKey]);
-      if (value === null) return fail(`The ${words.value} in that file is invalid.`);
+      if (value === null) return fail(t(messages.invalid));
       return { ok: true, name, ...withValue(value) };
     },
     assess({ failed, value }: StoredRead): { list: Item[]; status: StoredStatus; backup: unknown } {

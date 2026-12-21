@@ -10,6 +10,7 @@ import {
   reduceSetup,
   setupResult,
 } from '../pads/pad-setup';
+import { type Message, t } from '../i18n/i18n';
 
 export class PadSetupOverlay {
   private state: SetupState = initialSetup();
@@ -85,30 +86,30 @@ export class PadSetupOverlay {
     const card = this.card;
     card.replaceChildren();
 
-    card.appendChild(el('div', 'pad-setup-count', `Step ${this.state.index + 1} of ${SETUP_STEPS.length}`));
+    card.appendChild(el('div', 'pad-setup-count', t('Step {step} of {total}', { step: this.state.index + 1, total: SETUP_STEPS.length })));
     card.appendChild(el('div', 'pad-setup-label', step.label));
     if (this.lastNote !== null) {
-      card.appendChild(el('div', 'pad-setup-note', `Got note ${this.lastNote}`));
+      card.appendChild(el('div', 'pad-setup-note', t('Got note {note}', { note: this.lastNote })));
     }
     const pending = this.state.pending;
     if (pending) {
       const other = SETUP_STEPS.find(
         (s) => pending.conflictWith && s.hit.piece === pending.conflictWith.piece && s.hit.zone === pending.conflictWith.zone,
       );
-      const name = other ? other.label : pending.conflictWith?.piece ?? 'another pad';
-      card.appendChild(el('div', 'pad-setup-warning', `Note ${pending.note} is already used for ${name}`));
+      const name = other ? other.label : pending.conflictWith?.piece ?? t('another pad');
+      card.appendChild(el('div', 'pad-setup-warning', t('Note {note} is already used for {pad}', { note: pending.note, pad: name })));
     }
     if (this.disconnected) {
-      card.appendChild(el('div', 'pad-setup-disconnected', 'Kit disconnected: plug it back in to continue'));
+      card.appendChild(el('div', 'pad-setup-disconnected', t('Kit disconnected: plug it back in to continue')));
     }
 
     const actions = el('div', 'pad-setup-actions');
-    const act = (label: string, event: SetupEvent): HTMLButtonElement => button('kc-btn', label, () => this.dispatch(event));
+    const act = (label: Message, event: SetupEvent): HTMLButtonElement => button('kc-btn', t(label), () => this.dispatch(event));
     actions.appendChild(act('Back', { type: 'back' }));
     actions.appendChild(act('Redo', { type: 'redo' }));
     if (step.optional) actions.appendChild(act('Skip', { type: 'skip' }));
     if (pending) actions.appendChild(act('Use anyway', { type: 'confirmDuplicate' }));
-    actions.appendChild(button('kc-btn', 'Cancel', () => this.close()));
+    actions.appendChild(button('kc-btn', t('Cancel'), () => this.close()));
     card.appendChild(actions);
 
     const piece = visualFor(step.hit.piece);

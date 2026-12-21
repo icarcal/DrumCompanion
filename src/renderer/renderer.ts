@@ -31,9 +31,14 @@ import { TipsButton } from './ui/tips-button';
 import { KitCustomizer } from './ui/kit-customizer';
 import type { KitLook } from './scene/kit-look';
 import { assessStoredLook } from './looks/stored-look';
+import { languageSelect } from './ui/language-select';
+import type { Language } from '../shared/language';
+import { language, t, translatePage } from './i18n/i18n';
 import { LatencyReadout } from './ui/latency-readout';
 import { lookPresets } from './looks/look-presets-store';
 import { type StoredRead, debounced, load, read, save, saverWithBackup } from './storage/settings-store';
+
+translatePage(document);
 
 const KEYBOARD_MAP: Record<string, DrumPieceId> = {
 	a: 'kick',
@@ -71,13 +76,13 @@ let nativeStatus: NativeStatus = 'missing';
 
 const latency = new LatencyReadout(toolbar);
 const scene = new StageScene(kitContainer);
-new TipsButton(kitFrame, 'Mapping tips', [
-	'Your kit connects by itself when it is plugged in.',
-	'Settings → Sound → Run pad setup again: hit each pad when asked, then press and release the hi-hat pedal.',
-	'Save your mapping as a profile in Settings → Mapping profiles, and switch between profiles any time.',
-	'Settings → Advanced: use Learn and hit a pad to fix a single note.',
-	'Turn the drum module volume down and listen through the computer.',
-	'No kit plugged in? Play with A S D J K L, Space and R.',
+new TipsButton(kitFrame, t('Mapping tips'), [
+	t('Your kit connects by itself when it is plugged in.'),
+	t('Settings → Sound → Run pad setup again: hit each pad when asked, then press and release the hi-hat pedal.'),
+	t('Save your mapping as a profile in Settings → Mapping profiles, and switch between profiles any time.'),
+	t('Settings → Advanced: use Learn and hit a pad to fix a single note.'),
+	t('Turn the drum module volume down and listen through the computer.'),
+	t('No kit plugged in? Play with A S D J K L, Space and R.'),
 ]);
 
 const setupOverlay = new PadSetupOverlay(kitFrame, (piece) => scene.highlight(piece));
@@ -116,8 +121,14 @@ const showDevice = (connected: boolean, label: string, state: 'ok' | 'warn' | 'e
 
 const updateLastHit = (hit: PadHit, velocity: number): void => {
 	const name = pieceNameById.get(hit.piece) ?? hit.piece;
-	const zone = hit.zone === 'head' ? '' : ` ${hit.zone}`;
-	lastHit.textContent = `${name}${zone} (velocity ${velocity})`;
+	const zone = hit.zone === 'head' ? '' : ` ${t(hit.zone)}`;
+	lastHit.textContent = t('{piece} (velocity {velocity})', { piece: `${name}${zone}`, velocity });
+};
+
+const changeLanguage = async (next: Language): Promise<void> => {
+	soundSaver.flush();
+	await save('language', next);
+	window.location.reload();
 };
 
 const setPadMap = (map: PadMap, persist: boolean): void => {
@@ -161,7 +172,7 @@ const setupSound = async (): Promise<void> => {
 	try {
 		kits = await window.electronAPI.listKits();
 	} catch (error) {
-		listError = error instanceof Error ? error.message : 'Unable to list kits.';
+		listError = error instanceof Error ? error.message : t('Unable to list kits.');
 	}
 
 	const initialKit = kits.find((k) => k.id === soundValues.kitId) ?? kits[0];
@@ -209,8 +220,8 @@ const setupLook = (storedLook: StoredRead, storedPresets: StoredRead): KitCustom
 	}
 	const savePresets = saverWithBackup('kitLookPresets', presets.backup);
 	customizer.onPresetsChange((list) => savePresets(lookPresets.serialize(list)));
-	if (presets.status === 'load-failed') customizer.setPresetsLocked('Saved looks could not be loaded.');
-	else if (presets.status === 'partial') customizer.setPresetsNotice('Some saved looks could not be read; a backup was kept.');
+	if (presets.status === 'load-failed') customizer.setPresetsLocked(t('Saved looks could not be loaded.'));
+	else if (presets.status === 'partial') customizer.setPresetsNotice(t('Some saved looks could not be read; a backup was kept.'));
 	return customizer;
 };
 
@@ -227,7 +238,7 @@ const openSetup = (): void => {
 
 const updateDevices = (): void => {
 	const devices = midiManager.getDevices();
-	devicesCache = devices.map((device) => ({ id: device.id, name: device.name || 'Unknown device' }));
+	devicesCache = devices.map((device) => ({ id: device.id, name: device.name || t('Unknown device') }));
 	deviceSelector.updateDevices(devices);
 
 	const stillSelected = selectedDeviceId && devices.some((d) => d.id === selectedDeviceId);
@@ -240,7 +251,7 @@ const updateDevices = (): void => {
 	}
 
 	if (!selectedDeviceId) {
-		showDevice(false, 'No device', 'warn', 'Connect a MIDI device to begin.');
+		showDevice(false, t('No device'), 'warn', t('Connect a MIDI device to begin.'));
 	}
 };
 
@@ -248,12 +259,12 @@ const selectDevice = (deviceId: string): void => {
 	try {
 		midiManager.selectDevice(deviceId);
 		selectedDeviceId = deviceId;
-		const deviceName = devicesCache.find((device) => device.id === deviceId)?.name ?? 'MIDI device';
-		showDevice(true, 'Connected', 'ok', `Listening to ${deviceName}.`);
+		const deviceName = devicesCache.find((device) => device.id === deviceId)?.name ?? t('MIDI device');
+		showDevice(true, t('Connected'), 'ok', t('Listening to {device}.', { device: deviceName }));
 	} catch (error) {
 		selectedDeviceId = null;
-		const message = error instanceof Error ? error.message : 'Unable to select device.';
-		showDevice(false, 'Device error', 'error', message);
+		const message = error instanceof Error ? error.message : t('Unable to select device.');
+		showDevice(false, t('Device error'), 'error', message);
 	}
 };
 
@@ -271,12 +282,12 @@ const attachKeyboardFallback = (): void => {
 };
 
 const setupMidi = async (): Promise<void> => {
-	setStatus('Initializing', 'warn', 'Requesting MIDI access.');
+	setStatus(t('Initializing'), 'warn', t('Requesting MIDI access.'));
 	try {
 		await midiManager.initialize();
 	} catch (error) {
-		const message = error instanceof Error ? error.message : 'MIDI access denied.';
-		showDevice(false, 'MIDI blocked', 'error', message);
+		const message = error instanceof Error ? error.message : t('MIDI access denied.');
+		showDevice(false, t('MIDI blocked'), 'error', message);
 		return;
 	}
 
@@ -344,12 +355,12 @@ const init = async (): Promise<void> => {
 		mappingEditor?.setMap(drumMapFromPadMap(map));
 	});
 	profilesPanel.render();
-	if (profiles.status === 'load-failed') profilesPanel.setLocked('Profiles could not be loaded');
-	else if (profiles.status === 'partial') profilesPanel.setNotice('Some saved profiles could not be read; a backup was kept.');
+	if (profiles.status === 'load-failed') profilesPanel.setLocked(t('Profiles could not be loaded'));
+	else if (profiles.status === 'partial') profilesPanel.setNotice(t('Some saved profiles could not be read; a backup was kept.'));
 	if (activeProfile && JSON.stringify(activeProfile.padMap) !== JSON.stringify(serializePadMap(padMap))) {
 		profilesPanel.setModified(true);
 	}
-	const settings = new SettingsPanel(settingsRoot, deviceSelector, soundContainer, mappingEditor, profilesContainer, toolbar);
+	const settings = new SettingsPanel(settingsRoot, deviceSelector, soundContainer, mappingEditor, profilesContainer, toolbar, languageSelect(language, changeLanguage));
 	customizer.onOpen(() => settings.close());
 	settings.onOpen(() => customizer.close());
 

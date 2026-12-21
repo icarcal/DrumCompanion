@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import { ElectronApi, IPC, NativeEvent, NativeIpcApi } from '../shared/ipc';
 
 contextBridge.exposeInMainWorld('electronAPI', {
+  language: ipcRenderer.sendSync(IPC.language),
   saveSettings: (key, value) => ipcRenderer.invoke(IPC.saveSettings, key, value),
   loadSettings: (key) => ipcRenderer.invoke(IPC.loadSettings, key),
   listKits: () => ipcRenderer.invoke(IPC.listKits),

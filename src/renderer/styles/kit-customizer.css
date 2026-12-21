@@ -106,8 +106,13 @@
   letter-spacing: 0.02em;
 }
 
+.kc-undo span {
+  display: none;
+}
+
 .kc-header-actions {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 6px;
 }

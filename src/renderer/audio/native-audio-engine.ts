@@ -16,6 +16,7 @@ import { clamp } from '../../shared/parse';
 import type { AudioEngine, LoadProgress, OutputDevice } from './audio-engine';
 import { KitDefinition, SoundKey, createRoundRobin } from './kit-model';
 import { fetchKitDefinition, planHit } from './sampler';
+import { t } from '../i18n/i18n';
 
 export type NativeFailure = 'missing' | 'unsupported' | 'open-failed' | 'crashed' | 'timeout' | 'stopped';
 
@@ -249,7 +250,7 @@ export class NativeAudioEngine implements AudioEngine {
     const { kit, sampleUrl } = await fetchKitDefinition(this.fetchFn, kitId);
     if (!current()) throw new CancelledError(SUPERSEDED);
     const total = kit.samplePaths.length;
-    if (total > MAX_SAMPLES) throw new Error(`Kit has too many samples for the native engine (${total})`);
+    if (total > MAX_SAMPLES) throw new Error(t('Kit has too many samples for the native engine ({count})', { count: total }));
     this.kit = null;
     this.sampleIds = new Map();
     await this.bridge.unloadAll();
@@ -261,7 +262,7 @@ export class NativeAudioEngine implements AudioEngine {
         await this.bridge.load(i, sampleUrl(path));
       } catch (e) {
         if (!current()) throw new CancelledError(SUPERSEDED);
-        const message = `Failed to load sample ${path}: ${messageOf(e)}`;
+        const message = t('Failed to load sample {path}: {error}', { path, error: messageOf(e) });
         if (e instanceof NativeEngineError && e.failure !== 'open-failed') throw new NativeEngineError(e.failure, message);
         throw new Error(message);
       }

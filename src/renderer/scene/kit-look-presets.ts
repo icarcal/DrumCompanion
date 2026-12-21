@@ -1,4 +1,5 @@
 import { DEFAULT_LOOK, parseKitLook, type KitLook } from './kit-look';
+import { t } from '../i18n/i18n';
 
 export interface LookPreset {
   id: string;
@@ -9,9 +10,9 @@ export interface LookPreset {
 const preset = (id: string, name: string, partial: unknown): LookPreset => ({ id, name, look: parseKitLook(partial) });
 
 export const BUILT_IN_PRESETS: readonly LookPreset[] = [
-  { id: 'classic-red-sparkle', name: 'Classic Red Sparkle', look: parseKitLook(DEFAULT_LOOK) },
+  { id: 'classic-red-sparkle', name: t('Classic Red Sparkle'), look: parseKitLook(DEFAULT_LOOK) },
 
-  preset('black-chrome', 'Black Chrome', {
+  preset('black-chrome', t('Black Chrome'), {
     shells: { finish: 'gloss', color: '#121215', color2: '#050506', hoop: 'chrome' },
     shellOverrides: { kick: { hoop: 'shell' } },
     snareShell: 'chrome',
@@ -28,7 +29,7 @@ export const BUILT_IN_PRESETS: readonly LookPreset[] = [
     },
   }),
 
-  preset('natural-wood', 'Natural Wood', {
+  preset('natural-wood', t('Natural Wood'), {
     shells: { finish: 'wood', color: '#9a6634', color2: '#4a2810', hoop: 'chrome' },
     shellOverrides: { kick: { hoop: 'shell' } },
     snareShell: 'match',
@@ -45,7 +46,7 @@ export const BUILT_IN_PRESETS: readonly LookPreset[] = [
     },
   }),
 
-  preset('white-pearl', 'White Pearl', {
+  preset('white-pearl', t('White Pearl'), {
     shells: { finish: 'pearl', color: '#eeebe4', color2: '#bdbccb', hoop: 'chrome' },
     shellOverrides: { kick: { hoop: 'shell' } },
     snareShell: 'chrome',
@@ -62,7 +63,7 @@ export const BUILT_IN_PRESETS: readonly LookPreset[] = [
     },
   }),
 
-  preset('blue-sparkle', 'Blue Sparkle', {
+  preset('blue-sparkle', t('Blue Sparkle'), {
     shells: { finish: 'sparkle', color: '#1846b0', color2: '#081a4a', hoop: 'chrome' },
     shellOverrides: { kick: { hoop: 'shell' } },
     snareShell: 'chrome',
@@ -79,7 +80,7 @@ export const BUILT_IN_PRESETS: readonly LookPreset[] = [
     },
   }),
 
-  preset('jazz-vintage', 'Jazz Vintage', {
+  preset('jazz-vintage', t('Jazz Vintage'), {
     shells: { finish: 'satin', color: '#c4a77a', color2: '#7d6440', hoop: 'shell' },
     shellOverrides: {},
     snareShell: 'match',

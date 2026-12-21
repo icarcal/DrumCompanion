@@ -2,6 +2,7 @@ import { clamp } from '../../shared/parse';
 import { PadHit } from '../pads/pad-types';
 import { parseSfz } from './sfz-parser';
 import { KitDefinition, KitMapping, RoundRobin, SoundKey, buildKit, pickSample, soundKeyFor } from './kit-model';
+import { t } from '../i18n/i18n';
 
 export const MAX_VOICES_PER_SOUND = 8;
 export const VOICE_FADE_S = 0.03;
@@ -20,10 +21,10 @@ export interface FetchedKit {
 export async function fetchKitDefinition(fetchFn: typeof fetch, kitId: string): Promise<FetchedKit> {
   const base = `kit://${kitId}`;
   const mappingRes = await fetchFn(`${base}/drumcompanion.json`);
-  if (!mappingRes.ok) throw new Error(`Failed to load kit mapping: ${kitId}`);
+  if (!mappingRes.ok) throw new Error(t('Failed to load kit mapping: {kit}', { kit: kitId }));
   const mapping = (await mappingRes.json()) as KitMapping;
   const sfzRes = await fetchFn(`${base}/${seg(mapping.sfz)}`);
-  if (!sfzRes.ok) throw new Error(`Failed to load SFZ: ${mapping.sfz}`);
+  if (!sfzRes.ok) throw new Error(t('Failed to load SFZ: {file}', { file: mapping.sfz }));
   const kit = buildKit(mapping, parseSfz(await sfzRes.text()));
   const slash = mapping.sfz.lastIndexOf('/');
   const dir = slash >= 0 ? `${seg(mapping.sfz.slice(0, slash))}/` : '';

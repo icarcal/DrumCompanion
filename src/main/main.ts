@@ -5,6 +5,7 @@ import { devRootFor, handleKitRequest, kitsRootsFor, listKits } from './kit-prot
 import { NativeAudioSidecar, engineExePathFor } from './native-audio';
 import { registerNativeAudioIpc } from './native-audio-ipc';
 import { IPC } from '../shared/ipc';
+import { pickLanguage } from '../shared/language';
 
 declare const MAIN_WINDOW_WEBPACK_ENTRY: string;
 declare const MAIN_WINDOW_PRELOAD_WEBPACK_ENTRY: string;
@@ -66,6 +67,10 @@ ipcMain.handle(IPC.saveSettings, (_event, key: string, value: unknown) => {
 
 ipcMain.handle(IPC.loadSettings, (_event, key: string) => {
   return store.get(key);
+});
+
+ipcMain.on(IPC.language, (event) => {
+  event.returnValue = pickLanguage(store.get('language'), app.getPreferredSystemLanguages());
 });
 
 ipcMain.handle(IPC.listKits, () => listKits(getKitsRoots()));

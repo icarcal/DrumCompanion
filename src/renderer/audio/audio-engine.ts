@@ -4,6 +4,7 @@ import { DrumPieceId } from '../drums/drum-types';
 import { PadHit } from '../pads/pad-types';
 import { KitDefinition, RoundRobin, SoundKey, createRoundRobin } from './kit-model';
 import { MAX_VOICES_PER_SOUND, VOICE_FADE_S, fetchKitDefinition, planHit } from './sampler';
+import { t } from '../i18n/i18n';
 
 export { MAX_VOICES_PER_SOUND, VOICE_FADE_S, velocityToGain } from './sampler';
 
@@ -103,7 +104,7 @@ export class WebAudioEngine implements AudioEngine {
     const outputs = all.filter(
       (d) => d.kind === 'audiooutput' && d.deviceId !== 'default' && d.deviceId !== 'communications',
     );
-    return outputs.map((d, i) => ({ id: d.deviceId, label: d.label || `Output device ${i + 1}` }));
+    return outputs.map((d, i) => ({ id: d.deviceId, label: d.label || t('Output device {number}', { number: i + 1 }) }));
   }
 
   currentKitId(): string | null {
@@ -143,7 +144,7 @@ export class WebAudioEngine implements AudioEngine {
         buffers.set(path, decoded);
       } catch (e) {
         aborted = true;
-        throw new Error(`Failed to load sample ${path}: ${messageOf(e)}`);
+        throw new Error(t('Failed to load sample {path}: {error}', { path, error: messageOf(e) }));
       }
       loaded++;
       onProgress?.({ loaded, total });

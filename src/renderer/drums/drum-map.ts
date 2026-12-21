@@ -4,18 +4,19 @@ import type {
   DrumMap,
   DrumMapPreset,
 } from './drum-types';
+import { t } from '../i18n/i18n';
 
 export const DRUM_PIECES: readonly DrumPieceDefinition[] = [
-  { id: 'kick', name: 'Kick' },
-  { id: 'snare', name: 'Snare' },
-  { id: 'hihat-closed', name: 'Hi-Hat (Closed)' },
-  { id: 'hihat-open', name: 'Hi-Hat (Open)' },
-  { id: 'hihat-pedal', name: 'Hi-Hat (Pedal)' },
-  { id: 'tom-high', name: 'High Tom' },
-  { id: 'tom-mid', name: 'Mid Tom' },
-  { id: 'tom-low', name: 'Low Tom' },
-  { id: 'crash', name: 'Crash' },
-  { id: 'ride', name: 'Ride' },
+  { id: 'kick', name: t('Kick') },
+  { id: 'snare', name: t('Snare') },
+  { id: 'hihat-closed', name: t('Hi-Hat (Closed)') },
+  { id: 'hihat-open', name: t('Hi-Hat (Open)') },
+  { id: 'hihat-pedal', name: t('Hi-Hat (Pedal)') },
+  { id: 'tom-high', name: t('High Tom') },
+  { id: 'tom-mid', name: t('Mid Tom') },
+  { id: 'tom-low', name: t('Low Tom') },
+  { id: 'crash', name: t('Crash') },
+  { id: 'ride', name: t('Ride') },
 ];
 
 export const GM_DRUM_MAP: DrumMap = {

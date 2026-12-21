@@ -1,4 +1,5 @@
 import type { PadHit, PadMap } from './pad-types';
+import { t } from '../i18n/i18n';
 
 export interface SetupStep {
   hit: PadHit;
@@ -7,20 +8,20 @@ export interface SetupStep {
 }
 
 export const SETUP_STEPS: readonly SetupStep[] = [
-  { hit: { piece: 'kick', zone: 'head' }, label: 'Hit your kick', optional: false },
-  { hit: { piece: 'snare', zone: 'head' }, label: 'Hit the middle of your snare', optional: false },
-  { hit: { piece: 'snare', zone: 'rim' }, label: 'Hit your snare rim', optional: true },
-  { hit: { piece: 'hihat-closed', zone: 'head' }, label: 'Press the hi-hat pedal down and hit the hi-hat', optional: false },
-  { hit: { piece: 'hihat-open', zone: 'head' }, label: 'Lift your foot and hit the hi-hat', optional: true },
-  { hit: { piece: 'hihat-pedal', zone: 'head' }, label: 'Press the hi-hat pedal', optional: true },
-  { hit: { piece: 'tom-high', zone: 'head' }, label: 'Hit tom 1, the left rack tom', optional: false },
-  { hit: { piece: 'tom-mid', zone: 'head' }, label: 'Hit tom 2, the right rack tom', optional: false },
-  { hit: { piece: 'tom-low', zone: 'head' }, label: 'Hit your floor tom', optional: false },
-  { hit: { piece: 'crash', zone: 'head' }, label: 'Hit your crash', optional: false },
-  { hit: { piece: 'crash', zone: 'edge' }, label: 'Hit the edge of your crash', optional: true },
-  { hit: { piece: 'ride', zone: 'head' }, label: 'Hit your ride', optional: false },
-  { hit: { piece: 'ride', zone: 'bell' }, label: 'Hit the bell of your ride', optional: true },
-  { hit: { piece: 'ride', zone: 'edge' }, label: 'Hit the edge of your ride', optional: true },
+  { hit: { piece: 'kick', zone: 'head' }, label: t('Hit your kick'), optional: false },
+  { hit: { piece: 'snare', zone: 'head' }, label: t('Hit the middle of your snare'), optional: false },
+  { hit: { piece: 'snare', zone: 'rim' }, label: t('Hit your snare rim'), optional: true },
+  { hit: { piece: 'hihat-closed', zone: 'head' }, label: t('Press the hi-hat pedal down and hit the hi-hat'), optional: false },
+  { hit: { piece: 'hihat-open', zone: 'head' }, label: t('Lift your foot and hit the hi-hat'), optional: true },
+  { hit: { piece: 'hihat-pedal', zone: 'head' }, label: t('Press the hi-hat pedal'), optional: true },
+  { hit: { piece: 'tom-high', zone: 'head' }, label: t('Hit tom 1, the left rack tom'), optional: false },
+  { hit: { piece: 'tom-mid', zone: 'head' }, label: t('Hit tom 2, the right rack tom'), optional: false },
+  { hit: { piece: 'tom-low', zone: 'head' }, label: t('Hit your floor tom'), optional: false },
+  { hit: { piece: 'crash', zone: 'head' }, label: t('Hit your crash'), optional: false },
+  { hit: { piece: 'crash', zone: 'edge' }, label: t('Hit the edge of your crash'), optional: true },
+  { hit: { piece: 'ride', zone: 'head' }, label: t('Hit your ride'), optional: false },
+  { hit: { piece: 'ride', zone: 'bell' }, label: t('Hit the bell of your ride'), optional: true },
+  { hit: { piece: 'ride', zone: 'edge' }, label: t('Hit the edge of your ride'), optional: true },
 ];
 
 export type SetupEvent =

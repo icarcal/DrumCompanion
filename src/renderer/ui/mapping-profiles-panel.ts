@@ -4,6 +4,7 @@ import { button, el, option } from './dom';
 import { downloadJson, jsonFileInput } from './json-file';
 import { deserializePadMap } from '../pads/pad-map-store';
 import type { PadMap } from '../pads/pad-types';
+import { t } from '../i18n/i18n';
 
 type Mode = 'idle' | 'save' | 'rename' | 'delete';
 
@@ -110,7 +111,7 @@ export class MappingProfilesPanel {
 
     if (sel && sel.id === this.activeId) {
       root.appendChild(
-        this.modified ? el('div', 'profile-modified', 'Active (modified since loaded)') : el('div', 'profile-active', 'Active'),
+        this.modified ? el('div', 'profile-modified', t('Active (modified since loaded)')) : el('div', 'profile-active', t('Active')),
       );
     }
 
@@ -120,13 +121,13 @@ export class MappingProfilesPanel {
     const has = sel !== undefined;
     const lock = this.locked;
     buttons.append(
-      this.button('profile-load', 'Load', !has, () => this.doLoad()),
-      this.button('profile-update', 'Update', !has || lock, () => this.doUpdate()),
-      this.button('profile-save-new', 'Save as new', lock, () => this.startMode('save', '')),
-      this.button('profile-rename', 'Rename', !has || lock, () => this.startMode('rename', sel?.name ?? '')),
-      this.button('profile-delete', 'Delete', !has || lock, () => this.startMode('delete', '')),
-      this.button('profile-export', 'Export', !has, () => this.doExport()),
-      this.button('profile-import', 'Import', lock, () => fileInput.click()),
+      this.button('profile-load', t('Load'), !has, () => this.doLoad()),
+      this.button('profile-update', t('Update'), !has || lock, () => this.doUpdate()),
+      this.button('profile-save-new', t('Save as new'), lock, () => this.startMode('save', '')),
+      this.button('profile-rename', t('Rename'), !has || lock, () => this.startMode('rename', sel?.name ?? '')),
+      this.button('profile-delete', t('Delete'), !has || lock, () => this.startMode('delete', '')),
+      this.button('profile-export', t('Export'), !has, () => this.doExport()),
+      this.button('profile-import', t('Import'), lock, () => fileInput.click()),
     );
     root.appendChild(buttons);
 
@@ -161,7 +162,7 @@ export class MappingProfilesPanel {
     const row = el('div', 'profile-name-row');
     const input = el('input', 'kc-text profile-name');
     input.type = 'text';
-    input.placeholder = 'Profile name';
+    input.placeholder = t('Profile name');
     input.maxLength = MAX_NAME_LENGTH;
     input.value = this.nameDraft;
     input.addEventListener('input', () => {
@@ -173,8 +174,8 @@ export class MappingProfilesPanel {
     });
     row.append(
       input,
-      this.button('profile-confirm', this.mode === 'save' ? 'Save' : 'Rename', false, () => this.confirmName()),
-      this.button('profile-cancel', 'Cancel', false, () => this.cancel()),
+      this.button('profile-confirm', this.mode === 'save' ? t('Save') : t('Rename'), false, () => this.confirmName()),
+      this.button('profile-cancel', t('Cancel'), false, () => this.cancel()),
     );
     return row;
   }
@@ -182,9 +183,9 @@ export class MappingProfilesPanel {
   private deleteRow(sel: MappingProfile): HTMLElement {
     const row = el('div', 'profile-delete-row');
     row.append(
-      el('span', '', `Delete "${sel.name}"?`),
-      this.button('profile-delete-yes', 'Yes', false, () => this.confirmDelete(sel)),
-      this.button('profile-delete-no', 'No', false, () => this.cancel()),
+      el('span', '', t('Delete "{name}"?', { name: sel.name })),
+      this.button('profile-delete-yes', t('Yes'), false, () => this.confirmDelete(sel)),
+      this.button('profile-delete-no', t('No'), false, () => this.cancel()),
     );
     return row;
   }
@@ -235,7 +236,7 @@ export class MappingProfilesPanel {
     const sel = this.selected();
     if (!sel) return;
     const map = deserializePadMap(sel.padMap);
-    if (!map) return this.fail('That profile is damaged and cannot be loaded.');
+    if (!map) return this.fail(t('That profile is damaged and cannot be loaded.'));
     this.error = '';
     this.loadCb?.(map, sel);
     this.setActiveId(sel.id);
@@ -260,11 +261,11 @@ export class MappingProfilesPanel {
   }
 
   private doImport(text: string | null): void {
-    if (text === null) return this.fail('Could not read that file.');
+    if (text === null) return this.fail(t('Could not read that file.'));
     const parsed = mappingProfiles.parseFile(text);
     if ('error' in parsed) return this.fail(parsed.error);
     const map = deserializePadMap(parsed.padMap);
-    if (!map) return this.fail('The mapping in that file is invalid.');
+    if (!map) return this.fail(t('The mapping in that file is invalid.'));
     const r = mappingProfiles.add(this.profiles, uniqueName(this.profiles, parsed.name), map, this.now());
     if ('error' in r) return this.fail(r.error);
     this.error = '';

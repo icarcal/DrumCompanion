@@ -5,6 +5,7 @@ import { MAX_NAME_LENGTH, uniqueName } from '../../storage/named-list';
 import { downloadJson, jsonFileInput } from '../json-file';
 import { section } from './controls';
 import { button, el } from '../dom';
+import { t } from '../../i18n/i18n';
 
 type Mode = 'idle' | 'save' | 'rename' | 'delete';
 
@@ -84,7 +85,7 @@ export class PresetsTab {
   }
 
   private builtIns(): HTMLElement {
-    const s = section('Built-in looks');
+    const s = section(t('Built-in looks'));
     const grid = el('div', 'kc-preset-grid');
     for (const p of BUILT_IN_PRESETS) {
       const card = button('kc-preset-card', '', () => this.apply(p.look));
@@ -98,10 +99,10 @@ export class PresetsTab {
   }
 
   private userLooks(): HTMLElement {
-    const s = section('Your looks');
+    const s = section(t('Your looks'));
     if (this.notice) s.appendChild(el('p', 'kc-notice', this.notice));
     const list = el('div', 'kc-user-list');
-    if (this.presets.length === 0) list.appendChild(el('p', 'kc-empty', 'No saved looks yet. Save the current look to keep it.'));
+    if (this.presets.length === 0) list.appendChild(el('p', 'kc-empty', t('No saved looks yet. Save the current look to keep it.')));
     for (const p of this.presets) {
       const row = button('kc-user-row', '', () => {
         this.selectedId = p.id;
@@ -127,12 +128,12 @@ export class PresetsTab {
       return x;
     };
     bar.append(
-      b('kc-btn-primary kc-save-new', 'Save as new', lock, () => this.startMode('save', uniqueName(this.presets, 'My look'))),
-      b('kc-update', 'Update', !sel || lock, () => this.doUpdate()),
-      b('kc-rename', 'Rename', !sel || lock, () => this.startMode('rename', sel?.name ?? '')),
-      b('kc-delete', 'Delete', !sel || lock, () => this.startMode('delete', '')),
-      b('kc-export', 'Export', !sel, () => this.doExport()),
-      b('kc-import', 'Import', lock, () => file.click()),
+      b('kc-btn-primary kc-save-new', t('Save as new'), lock, () => this.startMode('save', uniqueName(this.presets, t('My look')))),
+      b('kc-update', t('Update'), !sel || lock, () => this.doUpdate()),
+      b('kc-rename', t('Rename'), !sel || lock, () => this.startMode('rename', sel?.name ?? '')),
+      b('kc-delete', t('Delete'), !sel || lock, () => this.startMode('delete', '')),
+      b('kc-export', t('Export'), !sel, () => this.doExport()),
+      b('kc-import', t('Import'), lock, () => file.click()),
     );
     const file = jsonFileInput('kc-import-file', (text) => this.doImport(text));
     s.append(bar, file);
@@ -141,9 +142,9 @@ export class PresetsTab {
     if (this.mode === 'delete' && sel) {
       const row = el('div', 'kc-confirm');
       row.append(
-        el('span', '', `Delete "${sel.name}"?`),
-        button('kc-btn kc-btn-danger kc-delete-yes', 'Delete', () => this.confirmDelete(sel.id)),
-        button('kc-btn kc-delete-no', 'Cancel', () => this.cancel()),
+        el('span', '', t('Delete "{name}"?', { name: sel.name })),
+        button('kc-btn kc-btn-danger kc-delete-yes', t('Delete'), () => this.confirmDelete(sel.id)),
+        button('kc-btn kc-delete-no', t('Cancel'), () => this.cancel()),
       );
       s.appendChild(row);
     }
@@ -156,7 +157,7 @@ export class PresetsTab {
     const input = el('input', 'kc-text kc-preset-name');
     input.type = 'text';
     input.maxLength = MAX_NAME_LENGTH;
-    input.placeholder = 'Look name';
+    input.placeholder = t('Look name');
     input.value = this.nameDraft;
     input.addEventListener('input', () => (this.nameDraft = input.value));
     input.addEventListener('keydown', (e) => {
@@ -168,8 +169,8 @@ export class PresetsTab {
     });
     row.append(
       input,
-      button('kc-btn kc-btn-primary kc-name-ok', this.mode === 'save' ? 'Save' : 'Rename', () => this.confirmName()),
-      button('kc-btn kc-name-cancel', 'Cancel', () => this.cancel()),
+      button('kc-btn kc-btn-primary kc-name-ok', this.mode === 'save' ? t('Save') : t('Rename'), () => this.confirmName()),
+      button('kc-btn kc-name-cancel', t('Cancel'), () => this.cancel()),
     );
     return row;
   }
@@ -232,7 +233,7 @@ export class PresetsTab {
   }
 
   private doImport(text: string | null): void {
-    if (text === null) return this.fail('Could not read that file.');
+    if (text === null) return this.fail(t('Could not read that file.'));
     const parsed = lookPresets.parseFile(text);
     if ('error' in parsed) return this.fail(parsed.error);
     const r = lookPresets.add(this.presets, uniqueName(this.presets, parsed.name), parsed.look, this.now());

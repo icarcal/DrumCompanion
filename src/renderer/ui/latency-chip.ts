@@ -1,6 +1,7 @@
 import { latencyRating, type LatencyEstimate } from '../audio/latency';
+import { t } from '../i18n/i18n';
 
-const PLACEHOLDER_TITLE = 'Latency. Hit a pad to measure the delay from pad to sound.';
+const PLACEHOLDER_TITLE = t('Latency. Hit a pad to measure the delay from pad to sound.');
 
 export class LatencyChip {
   private readonly root: HTMLElement;
@@ -11,7 +12,7 @@ export class LatencyChip {
     this.root.className = 'latency-chip';
     const label = document.createElement('span');
     label.className = 'latency-label';
-    label.textContent = 'Latency';
+    label.textContent = t('Latency');
     this.value = document.createElement('span');
     this.value.className = 'latency-value';
     this.root.append(label, this.value);
@@ -34,11 +35,11 @@ export class LatencyChip {
     this.value.textContent = `${r(estimate.totalMs)} ms`;
     this.root.dataset.rating = latencyRating(estimate.totalMs);
     this.root.title = [
-      `Pad to sound: about ${r(estimate.totalMs)} ms`,
-      `Audio output: ${r(estimate.outputMs)} ms`,
-      `App: ${r(estimate.processingMs)} ms`,
-      `Drum module and USB: about ${r(estimate.moduleMs)} ms (estimated)`,
-      'Bluetooth headphones add 100-200 ms that the app cannot see: use wired headphones.',
+      t('Pad to sound: about {ms} ms', { ms: r(estimate.totalMs) }),
+      t('Audio output: {ms} ms', { ms: r(estimate.outputMs) }),
+      t('App: {ms} ms', { ms: r(estimate.processingMs) }),
+      t('Drum module and USB: about {ms} ms (estimated)', { ms: r(estimate.moduleMs) }),
+      t('Bluetooth headphones add 100-200 ms that the app cannot see: use wired headphones.'),
     ].join('\n');
   }
 }
