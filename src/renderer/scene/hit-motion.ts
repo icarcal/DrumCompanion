@@ -36,6 +36,9 @@ const AMP_DECAY: Record<MotionKind, number> = { drum: 0, cymbal: 1.3, hihat: 6 }
 
 export const restingMotion = (): MotionState => ({ t: 99, v: 1, amp: 0 });
 
+/** True once the last hit's shake, wobble and flash are too small to see. */
+export const isResting = (s: MotionState): boolean => s.t > 1 && s.amp < 1e-4;
+
 /** State right after a hit with MIDI velocity 0..127. */
 export function hitMotion(kind: MotionKind, s: MotionState, velocity: number): MotionState {
   const v = Math.max(0, Math.min(127, velocity)) / 127;

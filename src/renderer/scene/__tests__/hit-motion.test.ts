@@ -1,4 +1,4 @@
-import { hitMotion, stepMotion, MotionState } from '../hit-motion';
+import { hitMotion, isResting, stepMotion, MotionState } from '../hit-motion';
 import { visualFor } from '../visual-piece';
 
 const rest = (): MotionState => ({ t: 99, v: 1, amp: 0 });
@@ -93,5 +93,18 @@ describe('stepMotion', () => {
   it('drum shake settles to rest', () => {
     const s = hitMotion('drum', rest(), 127);
     expect(Math.abs(stepMotion('drum', s, 1).offsetY)).toBeLessThan(1e-6);
+  });
+});
+
+describe('isResting', () => {
+  it('is true before any hit, false right after one, and true again once it has died down', () => {
+    for (const kind of ['drum', 'cymbal', 'hihat'] as const) {
+      let s = rest();
+      expect(isResting(s)).toBe(true);
+      s = hitMotion(kind, s, 127);
+      expect(isResting(s)).toBe(false);
+      for (let i = 0; i < 60 * 10; i++) s = stepMotion(kind, s, 1 / 60).state;
+      expect(isResting(s)).toBe(true);
+    }
   });
 });

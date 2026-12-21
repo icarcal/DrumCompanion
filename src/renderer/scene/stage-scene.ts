@@ -9,7 +9,8 @@ import { createMaterials, tuneEnv } from './materials';
 import { KitBuilder, HIHAT_BOTTOM_Y, type LayoutRigs, type PieceRigs } from './kit-builders';
 import { LIGHT_BASE, LookApplier, type LookLights } from './look-apply';
 import { DEFAULT_LOOK, parseKitLook, type KitLook, type LayoutPiece } from './kit-look';
-import { hitMotion, stepMotion } from './hit-motion';
+import { hitMotion, isResting, stepMotion } from './hit-motion';
+import { mergeStaticMeshes } from './merge-meshes';
 import { visualFor, type VisualPiece } from './visual-piece';
 
 /** Hi-hat cymbal gap, closed to open, in metres. */
@@ -46,6 +47,8 @@ export class StageScene {
   private applier: LookApplier | null = null;
   private look: KitLook = parseKitLook(DEFAULT_LOOK);
   private lookDirty = false;
+  /** Something visible changed since the last drawn frame. */
+  private needsDraw = true;
   private lastPaint = -Infinity;
   private readonly raycaster = new THREE.Raycaster();
 
@@ -54,7 +57,8 @@ export class StageScene {
   /** Creates the canvas and starts the loop. Calling it again does nothing. */
   render(): void {
     if (this.renderer) return;
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    // No antialias: the composer draws the kit into its own target, so it would only cost memory.
+    const renderer = new THREE.WebGLRenderer({ antialias: false });
     this.renderer = renderer;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -65,6 +69,7 @@ export class StageScene {
     canvas.style.display = 'block';
     canvas.style.width = '100%';
     canvas.style.height = '100%';
+    canvas.addEventListener('webglcontextrestored', () => (this.needsDraw = true));
     this.container.appendChild(canvas);
 
     const { scene, camera } = this;
@@ -96,6 +101,7 @@ export class StageScene {
     this.layouts = builder.layouts;
     tuneEnv(scene);
     this.splitMaterialsByOwner();
+    mergeStaticMeshes(scene);
     this.applier = new LookApplier(scene, this.lights as LookLights, this.layouts);
     this.applier.apply(this.look, true);
     this.lookDirty = false;
@@ -159,6 +165,7 @@ export class StageScene {
   /** Keeps one piece at full strength and dims the rest to 70%; null restores everything. */
   highlight(piece: VisualPiece | null): void {
     this.highlighted = piece;
+    this.needsDraw = true;
     for (const [owner, mats] of this.owners) {
       const k = piece === null || owner === piece ? 1 : DIM;
       for (const m of mats) m.color.copy(m.userData.baseColor as THREE.Color).multiplyScalar(k);
@@ -270,13 +277,18 @@ export class StageScene {
     this.composer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.needsDraw = true;
   }
 
+  /** Runs every animation frame, but draws only when something changed: the kit is still most of the time. */
   private frame(): void {
     const now = performance.now();
     const dt = Math.min((now - this.lastTime) / 1000, 0.05);
     this.lastTime = now;
-    this.hihatGap += (this.hihatTarget - this.hihatGap) * (1 - Math.exp(-dt * 12));
+    const gapLeft = this.hihatTarget - this.hihatGap;
+    const gapMoving = Math.abs(gapLeft) > 1e-5;
+    if (gapMoving) this.hihatGap += gapLeft * (1 - Math.exp(-dt * 12));
+    const moving = gapMoving || Object.values(this.pieces).some((rig) => !isResting(rig.motion));
     if (this.lookDirty && this.applier) {
       const r = this.applier.apply(this.look, now - this.lastPaint >= PAINT_INTERVAL_MS);
       if (r.painted) this.lastPaint = now;
@@ -284,8 +296,10 @@ export class StageScene {
       // colors were written to userData.baseColor; re-derive dimmed colors and the spot target
       this.highlight(this.highlighted);
     }
-    this.animatePieces(dt);
-    this.controls?.update();
+    if (moving) this.animatePieces(dt);
+    const cameraMoved = this.controls?.update() ?? false;
+    if (!moving && !cameraMoved && !this.needsDraw) return;
+    this.needsDraw = false;
     this.composer?.render();
   }
 
