@@ -40,6 +40,13 @@ async function until(what, probe) {
   throw new Error(`timed out waiting for ${what}`);
 }
 
+// While the app starts, its page can be too busy to answer for a while (software 3D on a machine with no GPU).
+// That is "not ready yet", not a failure: the overall time limit still catches an app that never answers.
+const notYet = (e) => {
+  if (/did not answer/.test(e.message)) return null;
+  throw e;
+};
+
 function connect(url) {
   const ws = new WebSocket(url);
   const pending = new Map();
@@ -99,8 +106,10 @@ try {
   const evaluate = async (expression) =>
     (await window.call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result.value;
   // Not busy = startup is done. Until then the app may still shut down the engine this test is using.
-  await until('the sound settings', () => evaluate(`!!document.querySelector('.engine-btn[data-mode="standard"][aria-disabled="false"]')`));
-  const got = await evaluate(PROBE);
+  await until('the sound settings', () =>
+    evaluate(`!!document.querySelector('.engine-btn[data-mode="standard"][aria-disabled="false"]')`).catch(notYet),
+  );
+  const got = await until('the app details', () => evaluate(PROBE).catch(notYet));
   console.log(JSON.stringify(got, null, 2));
   const audio = got.devices.value?.length ? await evaluate(AUDIO_PROBE) : null;
   console.log(audio ? JSON.stringify(audio, null, 2) : 'no output device: skipping the audio check');
