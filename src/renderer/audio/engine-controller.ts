@@ -45,6 +45,9 @@ export class EngineController {
   private failureHandled = false;
   private busy = false;
   private uncommitted = false;
+  private readonly busyCbs: (() => void)[] = [];
+  private readonly readyCbs: (() => void)[] = [];
+  private readonly failedCbs: (() => void)[] = [];
 
   constructor(private readonly deps: ControllerDeps) {
     this.current = deps.web;
@@ -64,6 +67,23 @@ export class EngineController {
     return this.busy;
   }
 
+  // For the metronome: busy before the engine or kit changes, ready after, failed when the native engine fails.
+  onAudioBusy(cb: () => void): void {
+    this.busyCbs.push(cb);
+  }
+
+  onAudioReady(cb: () => void): void {
+    this.readyCbs.push(cb);
+  }
+
+  onAudioFailed(cb: () => void): void {
+    this.failedCbs.push(cb);
+  }
+
+  private notify(cbs: (() => void)[]): void {
+    for (const cb of cbs) cb();
+  }
+
   private setBusy(busy: boolean, lockPickers = false): void {
     this.busy = busy;
     this.deps.ui()?.setEngineBusy(busy, busy && lockPickers);
@@ -73,6 +93,7 @@ export class EngineController {
     const token = ++this.switchToken;
     const stale = (): boolean => token !== this.switchToken;
     const { web, native } = this.deps;
+    this.notify(this.busyCbs);
     this.setBusy(true, !(requested === 'standard' && this.mode === 'standard'));
     this.uncommitted = true;
     this.deps.resetLatency();
@@ -118,7 +139,10 @@ export class EngineController {
 
       const kitId = this.deps.values().kitId;
       if (kitId && this.current.currentKitId() !== kitId) await this.loadKit(kitId);
-      else ui?.setCredits(this.current.currentCredits());
+      else {
+        ui?.setCredits(this.current.currentCredits());
+        this.notify(this.readyCbs);
+      }
     } catch (error) {
       if (!stale() && !(error instanceof CancelledError)) this.deps.ui()?.setError(messageOf(error));
     } finally {
@@ -132,6 +156,7 @@ export class EngineController {
   onNativeFailure(failure: NativeFailure, detail = '', device: string | null = null): void {
     if (this.mode === 'standard' || this.failureHandled) return;
     this.failureHandled = true;
+    this.notify(this.failedCbs);
     const next = fallbackFor(this.mode, failure);
     void this.switchEngine(next, failureReason(this.mode, failure, detail, next, device));
   }
@@ -166,6 +191,7 @@ export class EngineController {
     const current = (): boolean => token === this.kitToken;
     const engine = this.current;
     const ui = (): ControllerUi | null => this.deps.ui();
+    this.notify(this.busyCbs);
     ui()?.setError(null);
     ui()?.setLoading({ loaded: 0, total: 0 });
     try {
@@ -175,6 +201,7 @@ export class EngineController {
       if (!current()) return;
       ui()?.setLoading(null);
       ui()?.setCredits(engine.currentCredits());
+      if (engine === this.current) this.notify(this.readyCbs);
     } catch (error) {
       if (!current() || error instanceof CancelledError) return;
       ui()?.setLoading(null);
@@ -183,6 +210,7 @@ export class EngineController {
         return;
       }
       ui()?.setError(messageOf(error));
+      if (engine === this.current) this.notify(this.readyCbs);
     }
   }
 }
