@@ -23,6 +23,8 @@ function setup() {
     shutdown: jest.fn(async () => {}),
     play: jest.fn(() => true),
     master: jest.fn(() => true),
+    metro: jest.fn(() => true),
+    metroStop: jest.fn(() => true),
     onEvent: jest.fn((cb: (e: NativeEvent) => void) => {
       emit = cb;
       return () => {};
@@ -31,7 +33,14 @@ function setup() {
   const target = { send: jest.fn(), isDestroyed: jest.fn(() => false) };
   let current: typeof target | null = target;
   const root = path.resolve('/kits-root');
-  registerNativeAudioIpc(ipcMain, sidecar as unknown as NativeAudioSidecar, () => [root], () => current as unknown as WebContents);
+  const clicksRoot = path.resolve('/clicks-root');
+  registerNativeAudioIpc(
+    ipcMain,
+    sidecar as unknown as NativeAudioSidecar,
+    () => [root],
+    () => clicksRoot,
+    () => current as unknown as WebContents,
+  );
   const invoke = (ch: string, ...args: unknown[]) => handlers.get(ch)!({}, ...args);
   const send = (ch: string, ...args: unknown[]) => listeners.get(ch)!({}, ...args);
   return { sidecar, target, invoke, send, emit: (e: NativeEvent) => emit(e), root, clearTarget: (): void => {
@@ -46,9 +55,15 @@ describe('registerNativeAudioIpc', () => {
     expect(sidecar.load).toHaveBeenCalledWith(3, path.join(root, 'kit-a', 'sub dir', 'k.wav'));
   });
 
+  it('resolves click:// sounds inside the clicks folder', async () => {
+    const { sidecar, invoke } = setup();
+    await expect(invoke('native-audio:load', 16383, 'click://beep.wav')).resolves.toEqual({ ok: true, value: 100 });
+    expect(sidecar.load).toHaveBeenCalledWith(16383, path.join(path.resolve('/clicks-root'), 'beep.wav'));
+  });
+
   it('refuses traversal, raw paths and non-strings without touching the engine', async () => {
     const { sidecar, invoke } = setup();
-    for (const url of ['kit://kit-a/../../secret.wav', 'kit://kit-a/%2e%2e/%2e%2e/x.wav', 'C:/Windows/win.ini', 'file:///C:/x.wav', 42]) {
+    for (const url of ['kit://kit-a/../../secret.wav', 'kit://kit-a/%2e%2e/%2e%2e/x.wav', 'C:/Windows/win.ini', 'file:///C:/x.wav', 'click://../x.wav', 42]) {
       await expect(invoke('native-audio:load', 0, url)).resolves.toMatchObject({ ok: false, code: 'failed' });
     }
     expect(sidecar.load).not.toHaveBeenCalled();
@@ -93,5 +108,13 @@ describe('registerNativeAudioIpc', () => {
     expect(sidecar.play).toHaveBeenLastCalledWith(1, 0, -1, 2, -1);
     send('native-audio:master', 0);
     expect(sidecar.master).toHaveBeenCalledWith(0);
+  });
+
+  it('forwards metronome start and stop to the engine', () => {
+    const { sidecar, send } = setup();
+    send('native-audio:metro', 120, 4, 16376, 16377, 0.8, 0.5);
+    expect(sidecar.metro).toHaveBeenCalledWith(120, 4, 16376, 16377, 0.8, 0.5);
+    send('native-audio:metro-stop');
+    expect(sidecar.metroStop).toHaveBeenCalledTimes(1);
   });
 });

@@ -15,6 +15,8 @@ export const IPC = {
     shutdown: 'native-audio:shutdown',
     play: 'native-audio:play',
     master: 'native-audio:master',
+    metro: 'native-audio:metro',
+    metroStop: 'native-audio:metro-stop',
     event: 'native-audio:event',
   },
 } as const;
@@ -73,6 +75,8 @@ export interface NativeIpcApi {
   shutdown(): Promise<NativeResult<void>>;
   play(sampleId: number, gain: number, group: number, voiceKey: number, chokeGroup: number): void;
   master(gain: number): void;
+  metro(bpm: number, beats: number, accentId: number, beatId: number, accentGain: number, beatGain: number): void;
+  metroStop(): void;
   onEvent(cb: (event: NativeEvent) => void): () => void;
 }
 

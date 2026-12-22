@@ -20,6 +20,9 @@ contextBridge.exposeInMainWorld('nativeAudio', {
   play: (sampleId, gain, group, voiceKey, chokeGroup) =>
     ipcRenderer.send(IPC.native.play, sampleId, gain, group, voiceKey, chokeGroup),
   master: (gain) => ipcRenderer.send(IPC.native.master, gain),
+  metro: (bpm, beats, accentId, beatId, accentGain, beatGain) =>
+    ipcRenderer.send(IPC.native.metro, bpm, beats, accentId, beatId, accentGain, beatGain),
+  metroStop: () => ipcRenderer.send(IPC.native.metroStop),
   onEvent: (cb) => {
     const listener = (_e: Electron.IpcRendererEvent, event: NativeEvent) => cb(event);
     ipcRenderer.on(IPC.native.event, listener);

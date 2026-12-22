@@ -48,6 +48,10 @@ import { visualFor } from './scene/visual-piece';
 import { LatencyReadout } from './ui/latency-readout';
 import { lookPresets } from './looks/look-presets-store';
 import { type StoredRead, debounced, load, read, save, saverWithBackup } from './storage/settings-store';
+import { MetronomeBar, metronomeKey } from './ui/metronome-bar';
+import { MetronomeController } from './metronome/metronome-controller';
+import { MetronomeSettings, parseMetronomeSettings } from './metronome/metronome-settings';
+import { TapTempo } from './metronome/tap-tempo';
 
 translatePage(document);
 
@@ -173,6 +177,8 @@ const loadPadMap = async (): Promise<PadMap | null> => {
 };
 
 const soundSaver = debounced<SoundSettingsValues>((values) => void save('soundSettings', values));
+const metronomeSaver = debounced<MetronomeSettings>((values) => void save('metronome', values));
+let metronome: MetronomeController | null = null;
 
 const engines = new EngineController({
 	web: webAudio,
@@ -186,6 +192,30 @@ const engines = new EngineController({
 	},
 	resetLatency: () => latency.reset(),
 });
+engines.onAudioBusy(() => metronome?.audioBusy());
+engines.onAudioReady(() => metronome?.audioReady());
+engines.onAudioFailed(() => metronome?.audioFailed());
+
+const setupMetronome = (stored: unknown): void => {
+	const host = document.getElementById('metronome');
+	if (!host) return;
+	const tapper = new TapTempo();
+	const bar = new MetronomeBar(host, {
+		toggle: () => metronome?.toggle(),
+		update: (patch) => metronome?.update(patch),
+		tap: () => {
+			const bpm = tapper.tap(performance.now());
+			if (bpm !== null) metronome?.update({ bpm });
+		},
+	});
+	metronome = new MetronomeController({
+		engine: () => engines.audio,
+		view: bar,
+		save: (values) => metronomeSaver.save(values),
+		initial: parseMetronomeSettings(stored),
+	});
+	window.addEventListener('beforeunload', () => metronomeSaver.flush());
+};
 
 const setupSound = async (): Promise<void> => {
 	let kits: KitInfo[] = [];
@@ -296,6 +326,10 @@ const selectDevice = (deviceId: string): void => {
 
 const attachKeyboardFallback = (): void => {
 	window.addEventListener('keydown', (event) => {
+		if (metronomeKey(event)) {
+			metronome?.toggle();
+			return;
+		}
 		if (event.repeat) return;
 		const target = event.target as HTMLElement | null;
 		if (target && ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(target.tagName)) return;
@@ -350,7 +384,7 @@ const init = async (): Promise<void> => {
 	attachKeyboardFallback();
 
 	const painted = nextFrames(2);
-	const [storedPadMap, storedSound, storedProfiles, storedActiveProfile, storedLook, storedLookPresets, storedTimeline] = await Promise.all([
+	const [storedPadMap, storedSound, storedProfiles, storedActiveProfile, storedLook, storedLookPresets, storedTimeline, storedMetronome] = await Promise.all([
 		loadPadMap(),
 		load('soundSettings'),
 		read('mappingProfiles'),
@@ -358,7 +392,9 @@ const init = async (): Promise<void> => {
 		read('kitLook'),
 		read('kitLookPresets'),
 		load('timeline'),
+		load('metronome'),
 	]);
+	setupMetronome(storedMetronome);
 	const customizer = setupLook(storedLook, storedLookPresets);
 	const timeline = parseTimelineMode(storedTimeline);
 	setTimeline(timeline);

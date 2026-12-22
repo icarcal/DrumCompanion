@@ -1,4 +1,5 @@
 import { WebAudioEngine, velocityToGain, MAX_VOICES_PER_SOUND, VOICE_FADE_S } from '../audio-engine';
+import { ACCENT_GAIN, BEAT_GAIN } from '../../metronome/click-samples';
 
 class FakeParam {
   value = 1;
@@ -358,5 +359,180 @@ describe('WebAudioEngine.release / acquire', () => {
     await engine.release();
     await expect(loading).rejects.toThrow(/superseded|released/);
     expect(engine.currentKitId()).toBeNull();
+  });
+});
+
+describe('WebAudioEngine metronome', () => {
+  const BYTES: Record<string, number> = {
+    'click://woodblock-accent.wav': 9,
+    'click://woodblock.wav': 8,
+    'click://click-accent.wav': 7,
+    'click://click.wav': 6,
+  };
+
+  async function metroSetup(kitMapping?: object, kit: 'load' | 'none' | 'fail' = 'load') {
+    const ctx = new FakeCtx();
+    const starts: { when: number; at: number; tag: number }[] = [];
+    const origCreate = ctx.createBufferSource.bind(ctx);
+    ctx.createBufferSource = () => {
+      const s = origCreate();
+      s.start.mockImplementation((when?: number) => {
+        starts.push({ when: when ?? 0, at: ctx.currentTime, tag: (s.buffer as { tag: number }).tag });
+      });
+      return s;
+    };
+    const base = makeFetch(kitMapping ? { mapping: kitMapping } : {});
+    const fn = (async (url: string) => {
+      if (url.startsWith('click://')) {
+        return { ok: true, status: 200, arrayBuffer: async () => new Uint8Array([BYTES[url] ?? 5]).buffer };
+      }
+      if (kit === 'fail' && url.startsWith('kit://') && url.endsWith('.wav')) return { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) };
+      const res = await base.fn(url);
+      return url.endsWith('hat/closed.wav') ? { ...res, arrayBuffer: async () => new Uint8Array([3]).buffer } : res;
+    }) as unknown as typeof fetch;
+    const engine = new WebAudioEngine(ctx as unknown as AudioContext, fn);
+    if (kit === 'load') await engine.loadKit('a');
+    if (kit === 'fail') await expect(engine.loadKit('a')).rejects.toThrow();
+    jest.useFakeTimers();
+    const advance = (seconds: number): void => {
+      for (let i = 0; i < Math.round(seconds / 0.025); i++) {
+        ctx.currentTime += 0.025;
+        jest.advanceTimersByTime(25);
+      }
+    };
+    const clicks = () => starts.filter((s) => s.tag !== 1);
+    return { ctx, engine, advance, clicks };
+  }
+
+  afterEach(() => jest.useRealTimers());
+
+  const PLAN = { bpm: 120, beatsPerBar: 4, sound: 'woodblock' as const, volume: 0.8 };
+
+  it('schedules every click on the audio clock grid, the first of the bar with the accent sound', async () => {
+    const { engine, advance, clicks } = await metroSetup();
+    engine.startMetronome(PLAN);
+    advance(2);
+    const c = clicks();
+    const t0 = c[0].when;
+    expect(c.slice(0, 5).map((s) => s.when)).toEqual([t0, t0 + 0.5, t0 + 1, t0 + 1.5, t0 + 2]);
+    expect(c.slice(0, 5).map((s) => s.tag)).toEqual([9, 8, 8, 8, 9]);
+    expect(c.every((s) => s.when >= s.at)).toBe(true);
+  });
+
+  it('clicks with no kit loaded: the click sounds load when the metronome starts', async () => {
+    const { engine, advance, clicks } = await metroSetup(undefined, 'none');
+    engine.startMetronome(PLAN);
+    await jest.runOnlyPendingTimersAsync();
+    advance(1);
+    expect(clicks().length).toBeGreaterThanOrEqual(2);
+    expect(clicks()[0].tag).toBe(9);
+  });
+
+  it('a metronome stopped while its click sounds are still loading never starts', async () => {
+    const { engine, advance, clicks } = await metroSetup(undefined, 'none');
+    engine.startMetronome(PLAN);
+    engine.stopMetronome();
+    await jest.runOnlyPendingTimersAsync();
+    advance(1);
+    expect(clicks()).toHaveLength(0);
+  });
+
+  it('clicks after a kit fails to load', async () => {
+    const { engine, advance, clicks } = await metroSetup(undefined, 'fail');
+    engine.startMetronome(PLAN);
+    await jest.runOnlyPendingTimersAsync();
+    advance(1);
+    expect(clicks().length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('sends clicks around the master volume, at the click volume', async () => {
+    const { ctx, engine, advance } = await metroSetup();
+    engine.setMasterVolume(0);
+    engine.startMetronome(PLAN);
+    advance(0.1);
+    const clickGain = ctx.gains.find((g) => g.gain.value === 0.8)!;
+    expect(clickGain).toBeDefined();
+    expect(clickGain.connect).toHaveBeenCalledWith(ctx.destination);
+  });
+
+  it('skips clicks whose time passed while the timer was held up, and stays on the grid', async () => {
+    const { ctx, engine, advance, clicks } = await metroSetup();
+    engine.startMetronome(PLAN);
+    advance(0.1);
+    const t0 = clicks()[0].when;
+    ctx.currentTime += 2;
+    advance(1);
+    const late = clicks().slice(1);
+    expect(late.length).toBeGreaterThan(0);
+    for (const s of late) {
+      expect(s.when).toBeGreaterThanOrEqual(s.at);
+      expect(((s.when - t0) / 0.5) % 1).toBeCloseTo(0, 9);
+    }
+    expect(late[0].when).toBeGreaterThan(t0 + 2);
+  });
+
+  it('a tempo change keeps the beat that is due and applies from the next one', async () => {
+    const { engine, advance, clicks } = await metroSetup();
+    engine.startMetronome(PLAN);
+    advance(0.6);
+    engine.startMetronome({ ...PLAN, bpm: 60 });
+    advance(2);
+    const t0 = clicks()[0].when;
+    const when = clicks().map((s) => s.when);
+    expect(when).toHaveLength(4);
+    [t0, t0 + 0.5, t0 + 1, t0 + 2].forEach((t, i) => expect(when[i]).toBeCloseTo(t, 9));
+  });
+
+  it('stop cancels clicks already scheduled and schedules no more', async () => {
+    const { ctx, engine, advance, clicks } = await metroSetup();
+    engine.startMetronome(PLAN);
+    advance(0.45);
+    const scheduled = ctx.sources.filter((s) => s.start.mock.calls.length > 0);
+    engine.stopMetronome();
+    expect(scheduled.every((s) => s.stop.mock.calls.length > 0)).toBe(true);
+    const n = clicks().length;
+    advance(2);
+    expect(clicks()).toHaveLength(n);
+    await expect(engine.metronomePosition()).resolves.toBeNull();
+  });
+
+  it('kit hi-hat plays the kit closed hi-hat, beat 1 louder', async () => {
+    const { ctx, engine, advance, clicks } = await metroSetup();
+    expect(engine.hasKitHihat()).toBe(true);
+    engine.startMetronome({ ...PLAN, sound: 'kit-hihat' });
+    advance(0.6);
+    expect(clicks().slice(0, 2).map((s) => s.tag)).toEqual([3, 3]);
+    const values = ctx.gains.map((g) => g.gain.value);
+    expect(values).toContain(0.8 * ACCENT_GAIN);
+    expect(values).toContain(0.8 * BEAT_GAIN);
+  });
+
+  it('kit hi-hat on a kit without a closed hi-hat plays Click', async () => {
+    const noHat = { id: 'a', name: 'a', sfz: 'kit.sfz', credits: '', sounds: { 'snare:head': [38] } };
+    const { engine, advance, clicks } = await metroSetup(noHat);
+    expect(engine.hasKitHihat()).toBe(false);
+    engine.startMetronome({ ...PLAN, sound: 'kit-hihat' });
+    advance(0.6);
+    expect(clicks().slice(0, 2).map((s) => s.tag)).toEqual([7, 6]);
+  });
+
+  it('reports the beat of the bar that was last heard', async () => {
+    const { engine, advance } = await metroSetup();
+    engine.startMetronome(PLAN);
+    advance(1.2);
+    const pos = await engine.metronomePosition();
+    expect(pos?.barBeat).toBe(2);
+    expect(pos!.msSinceBeat).toBeGreaterThanOrEqual(0);
+    expect(pos!.msSinceBeat).toBeLessThan(500);
+  });
+
+  it('release stops the metronome', async () => {
+    const { engine, advance, clicks } = await metroSetup();
+    engine.startMetronome(PLAN);
+    advance(0.1);
+    await engine.release();
+    const n = clicks().length;
+    advance(2);
+    expect(clicks()).toHaveLength(n);
   });
 });

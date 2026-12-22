@@ -5,6 +5,8 @@ import { PadHit } from '../pads/pad-types';
 import { KitDefinition, RoundRobin, SoundKey, createRoundRobin } from './kit-model';
 import { MAX_VOICES_PER_SOUND, VOICE_FADE_S, fetchKitDefinition, planHit } from './sampler';
 import { t } from '../i18n/i18n';
+import { BeatClock } from '../metronome/beat-clock';
+import { ACCENT_GAIN, ALL_CLICK_URLS, BEAT_GAIN, BeatPosition, ClickPlan, clickUrls, kitHihatPath } from '../metronome/click-samples';
 
 export { MAX_VOICES_PER_SOUND, VOICE_FADE_S, velocityToGain } from './sampler';
 
@@ -24,6 +26,10 @@ export interface AudioEngine {
   setOutputDevice(deviceId: string | null): Promise<void>;
   listOutputDevices(): Promise<OutputDevice[]>;
   release(): Promise<void>;
+  startMetronome(plan: ClickPlan): void;
+  stopMetronome(): void;
+  metronomePosition(): Promise<BeatPosition | null>;
+  hasKitHihat(): boolean;
 }
 
 export interface OutputDevice {
@@ -32,6 +38,26 @@ export interface OutputDevice {
 }
 
 const DECODE_CONCURRENCY = 6;
+const METRO_TICK_MS = 25;
+const METRO_LOOKAHEAD_S = 0.1;
+const METRO_LEAD_S = 0.03;
+
+interface ClickPick {
+  accent: AudioBuffer;
+  beat: AudioBuffer;
+  accentGain: number;
+  beatGain: number;
+}
+
+interface MetroRun {
+  plan: ClickPlan;
+  clock: BeatClock;
+  next: number;
+  barStart: number;
+  timer: ReturnType<typeof setInterval>;
+  pending: Set<AudioBufferSourceNode>;
+  heard: { time: number; barBeat: number }[];
+}
 
 interface Voice {
   source: AudioBufferSourceNode;
@@ -54,6 +80,10 @@ export class WebAudioEngine implements AudioEngine {
   private loadSeq = 0;
   private outputDeviceId: string | null = null;
   private released = false;
+  private clickBuffers = new Map<string, AudioBuffer>();
+  private clickLoad: Promise<void> | null = null;
+  private metro: MetroRun | null = null;
+  private pendingMetro: ClickPlan | null = null;
 
   constructor(
     ctx?: AudioContext,
@@ -159,6 +189,136 @@ export class WebAudioEngine implements AudioEngine {
     this.buffers = buffers;
     this.rr = createRoundRobin();
     this.voices.clear();
+    await this.ensureClicks(ctx);
+  }
+
+  // Loads any click sound not loaded yet, independently of the kit; a sound that fails is tried again next time.
+  private ensureClicks(ctx: AudioContext): Promise<void> {
+    if (ALL_CLICK_URLS.every((url) => this.clickBuffers.has(url))) return Promise.resolve();
+    this.clickLoad ??= this.loadClicks(ctx).finally(() => {
+      this.clickLoad = null;
+    });
+    return this.clickLoad;
+  }
+
+  private async loadClicks(ctx: AudioContext): Promise<void> {
+    await Promise.all(
+      ALL_CLICK_URLS.filter((url) => !this.clickBuffers.has(url)).map(async (url) => {
+        try {
+          const res = await this.fetchFn(url);
+          if (res.ok) this.clickBuffers.set(url, await ctx.decodeAudioData(await res.arrayBuffer()));
+        } catch {
+          // A missing click sound only silences that sound.
+        }
+      }),
+    );
+  }
+
+  hasKitHihat(): boolean {
+    const path = kitHihatPath(this.kit);
+    return path !== null && this.buffers.has(path);
+  }
+
+  startMetronome(plan: ClickPlan): void {
+    if (this.released) return;
+    const ctx = this.ensureCtx();
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    if (!this.metro && !this.clickPick(plan)) {
+      // Wait for the click sounds rather than run silent beats; start anyway if they cannot load.
+      this.pendingMetro = plan;
+      void this.ensureClicks(ctx).then(() => {
+        if (this.pendingMetro !== plan || this.released) return;
+        this.pendingMetro = null;
+        this.beginMetronome(ctx, plan);
+      });
+      return;
+    }
+    this.pendingMetro = null;
+    if (!this.clickPick(plan)) void this.ensureClicks(ctx);
+    this.beginMetronome(ctx, plan);
+  }
+
+  private beginMetronome(ctx: AudioContext, plan: ClickPlan): void {
+    const m = this.metro;
+    if (m) {
+      m.clock.retempo(plan.bpm, ctx.currentTime);
+      if (plan.beatsPerBar !== m.plan.beatsPerBar) m.barStart = m.next;
+      m.plan = plan;
+    } else {
+      this.metro = {
+        plan,
+        clock: new BeatClock(ctx.currentTime + METRO_LEAD_S, plan.bpm),
+        next: 0,
+        barStart: 0,
+        timer: setInterval(() => this.tickMetronome(), METRO_TICK_MS),
+        pending: new Set(),
+        heard: [],
+      };
+    }
+    this.tickMetronome();
+  }
+
+  stopMetronome(): void {
+    this.pendingMetro = null;
+    const m = this.metro;
+    if (!m) return;
+    this.metro = null;
+    clearInterval(m.timer);
+    for (const source of m.pending) {
+      try {
+        source.stop();
+      } catch {
+        // Already ended.
+      }
+    }
+  }
+
+  async metronomePosition(): Promise<BeatPosition | null> {
+    const m = this.metro;
+    if (!m || !this.ctx) return null;
+    const heardNow = this.ctx.currentTime - (this.outputLatencyMs() ?? 0) / 1000;
+    const last = [...m.heard].reverse().find((h) => h.time <= heardNow);
+    return last ? { barBeat: last.barBeat, msSinceBeat: (heardNow - last.time) * 1000 } : null;
+  }
+
+  // Beats are scheduled ahead on the audio clock; a beat whose time has already passed is skipped, never played late.
+  private tickMetronome(): void {
+    const m = this.metro;
+    const ctx = this.ctx;
+    if (!m || !ctx) return;
+    const now = ctx.currentTime;
+    for (const k of m.clock.beatsIn(now, now + METRO_LOOKAHEAD_S)) {
+      if (k < m.next) continue;
+      m.next = k + 1;
+      const barBeat = (k - m.barStart) % m.plan.beatsPerBar;
+      const time = m.clock.beatTime(k);
+      this.scheduleClick(ctx, m, barBeat === 0, time);
+      m.heard = [...m.heard.slice(-7), { time, barBeat }];
+    }
+  }
+
+  private scheduleClick(ctx: AudioContext, m: MetroRun, accent: boolean, when: number): void {
+    const pick = this.clickPick(m.plan);
+    if (!pick) return;
+    const source = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    gain.gain.value = m.plan.volume * (accent ? pick.accentGain : pick.beatGain);
+    source.buffer = accent ? pick.accent : pick.beat;
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    m.pending.add(source);
+    source.onended = () => m.pending.delete(source);
+    source.start(when);
+  }
+
+  private clickPick(plan: ClickPlan): ClickPick | null {
+    const hatPath = plan.sound === 'kit-hihat' ? kitHihatPath(this.kit) : null;
+    const hat = hatPath ? this.buffers.get(hatPath) : undefined;
+    if (hat) return { accent: hat, beat: hat, accentGain: ACCENT_GAIN, beatGain: BEAT_GAIN };
+    const urls = clickUrls(plan.sound === 'kit-hihat' ? 'click' : plan.sound);
+    const accent = this.clickBuffers.get(urls.accent);
+    const beat = this.clickBuffers.get(urls.beat);
+    return accent && beat ? { accent, beat, accentGain: 1, beatGain: 1 } : null;
   }
 
   play(hit: PadHit, velocity: number): void {
@@ -204,6 +364,7 @@ export class WebAudioEngine implements AudioEngine {
   }
 
   async release(): Promise<void> {
+    this.stopMetronome();
     this.released = true;
     this.loadSeq++;
     this.kit = null;

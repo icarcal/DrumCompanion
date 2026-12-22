@@ -6,6 +6,7 @@ import {
 } from '../native-audio-engine';
 import type { NativeEvent, NativeIpcApi, NativeStatus } from '../../../shared/ipc';
 import { velocityToGain } from '../sampler';
+import { ACCENT_GAIN, BEAT_GAIN } from '../../metronome/click-samples';
 
 const SFZ = `
 <region> sample=snare/1.wav lokey=38 hikey=38 lovel=1 hivel=127
@@ -48,6 +49,8 @@ function makeBridge() {
     stats: jest.fn(async () => ({ open: true, running: true, bufferMs: 10, periodFrames: 240, periods: 2, sampleRate: 48000 })),
     play: jest.fn(),
     master: jest.fn(),
+    metro: jest.fn(),
+    metroStop: jest.fn(),
     onEvent: jest.fn((cb: (e: NativeEvent) => void) => {
       listener = cb;
       return () => {
@@ -98,8 +101,8 @@ describe('NativeAudioEngine', () => {
     await engine.loadKit('a', (p) => progress.push([p.loaded, p.total]));
     expect(bridge.unloadAll).toHaveBeenCalledTimes(1);
     expect(bridge.unloadAll.mock.invocationCallOrder[0]).toBeLessThan(bridge.load.mock.invocationCallOrder[0]);
-    const urls = (bridge.load.mock.calls as unknown as [number, string][]).map(([id, url]) => [id, url]);
-    expect(urls).toEqual([
+    const urls = (bridge.load.mock.calls as unknown as [number, string][]).filter(([id]) => id < 16376);
+    expect(urls.slice(0, 4)).toEqual([
       [0, 'kit://a/sfz%20dir/snare/1.wav'],
       [1, 'kit://a/sfz%20dir/snare/3%20b.wav'],
       [2, 'kit://a/sfz%20dir/hat/open.wav'],
@@ -269,9 +272,17 @@ describe('NativeAudioEngine', () => {
     const { bridge } = makeBridge();
     const engine = new NativeAudioEngine(bridge as unknown as NativeBridge, makeFetch());
     await engine.start('shared', null);
-    bridge.load.mockRejectedValueOnce(new NativeEngineError('timeout', 'no answer'));
+    const failFirstKitSample = (error: Error) => {
+      let failed = false;
+      bridge.load.mockImplementation(async (_id: number, url: string) => {
+        if (url.startsWith('click://') || failed) return 1000;
+        failed = true;
+        throw error;
+      });
+    };
+    failFirstKitSample(new NativeEngineError('timeout', 'no answer'));
     await expect(engine.loadKit('a')).rejects.toMatchObject({ failure: 'timeout', message: 'Failed to load sample snare/1.wav: no answer' });
-    bridge.load.mockRejectedValueOnce(new NativeEngineError('open-failed', 'load: cannot decode'));
+    failFirstKitSample(new NativeEngineError('open-failed', 'load: cannot decode'));
     const err = await engine.loadKit('a').catch((e) => e);
     expect(err).not.toBeInstanceOf(NativeEngineError);
     expect(err.message).toBe('Failed to load sample snare/1.wav: load: cannot decode');
@@ -396,7 +407,126 @@ describe('NativeAudioEngine', () => {
   });
 });
 
+describe('NativeAudioEngine metronome', () => {
+  const PLAN = { bpm: 120, beatsPerBar: 4, sound: 'woodblock' as const, volume: 0.8 };
+
+  it('loads the built-in click sounds after each kit, at the reserved sample ids', async () => {
+    const { bridge } = await setup();
+    const loads = bridge.load.mock.calls as unknown as [number, string][];
+    expect(loads.filter(([id]) => id >= 16376).sort((a, b) => a[0] - b[0])).toEqual([
+      [16376, 'click://click-accent.wav'],
+      [16377, 'click://click.wav'],
+      [16378, 'click://woodblock-accent.wav'],
+      [16379, 'click://woodblock.wav'],
+      [16380, 'click://cowbell-accent.wav'],
+      [16381, 'click://cowbell.wav'],
+      [16382, 'click://beep-accent.wav'],
+      [16383, 'click://beep.wav'],
+    ]);
+  });
+
+  const clickLoads = (bridge: ReturnType<typeof makeBridge>['bridge']) =>
+    (bridge.load.mock.calls as unknown as [number, string][]).filter(([, url]) => url.startsWith('click://'));
+
+  it('a kit with a sample that fails to load still leaves the click sounds loaded', async () => {
+    const { bridge } = makeBridge();
+    bridge.load.mockImplementation(async (_id: number, url: string) => {
+      if (url.startsWith('kit://')) throw new Error('load: cannot decode');
+      return 1;
+    });
+    const engine = new NativeAudioEngine(bridge as unknown as NativeBridge, makeFetch());
+    await engine.start('shared', null);
+    await expect(engine.loadKit('a')).rejects.toThrow('cannot decode');
+    expect(clickLoads(bridge)).toHaveLength(8);
+    const lastUnload = Math.max(...bridge.unloadAll.mock.invocationCallOrder);
+    const clickOrder = bridge.load.mock.invocationCallOrder.filter((_, i) => (bridge.load.mock.calls[i] as unknown as [number, string])[1].startsWith('click://'));
+    expect(clickOrder.every((o) => o > lastUnload)).toBe(true);
+  });
+
+  it('with no kit loaded, starting the metronome loads the click sounds first, then starts the click', async () => {
+    const { bridge } = makeBridge();
+    const engine = new NativeAudioEngine(bridge as unknown as NativeBridge, makeFetch());
+    await engine.start('shared', null);
+    engine.startMetronome(PLAN);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(clickLoads(bridge)).toHaveLength(8);
+    expect(bridge.metro).toHaveBeenCalledTimes(1);
+    expect(bridge.metro).toHaveBeenCalledWith(120, 4, 16378, 16379, 0.8, 0.8);
+    expect(bridge.metro.mock.invocationCallOrder[0]).toBeGreaterThan(Math.max(...bridge.load.mock.invocationCallOrder));
+  });
+
+  it('a metronome stopped while its click sounds are still loading never starts', async () => {
+    const { bridge } = makeBridge();
+    const engine = new NativeAudioEngine(bridge as unknown as NativeBridge, makeFetch());
+    await engine.start('shared', null);
+    engine.startMetronome(PLAN);
+    engine.stopMetronome();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(bridge.metro).not.toHaveBeenCalled();
+  });
+
+  it('refuses a kit that would use the click sample ids', async () => {
+    const { bridge } = makeBridge();
+    const many = Array.from({ length: 16377 }, (_, i) => `<region> sample=s${i}.wav lokey=38 hikey=38`).join('\n');
+    const fetchMany = jest.fn(async (url: string) => {
+      const body = (b: string) => ({ ok: true, status: 200, json: async () => JSON.parse(b), text: async () => b });
+      return url.endsWith('drumcompanion.json') ? body(JSON.stringify(MAPPING)) : body(many);
+    }) as unknown as typeof fetch;
+    const engine = new NativeAudioEngine(bridge as unknown as NativeBridge, fetchMany);
+    await engine.start('shared', null);
+    await expect(engine.loadKit('a')).rejects.toThrow('16377');
+    expect(bridge.load).not.toHaveBeenCalled();
+  });
+
+  it('a click sound that fails to load does not fail the kit', async () => {
+    const { bridge } = makeBridge();
+    bridge.load.mockImplementation(async (_id: number, url: string) => {
+      if (url.startsWith('click://')) throw new Error('missing');
+      return 1;
+    });
+    const engine = new NativeAudioEngine(bridge as unknown as NativeBridge, makeFetch());
+    await engine.start('shared', null);
+    await expect(engine.loadKit('a')).resolves.toBeUndefined();
+    expect(engine.currentKitId()).toBe('a');
+  });
+
+  it('starts the engine metronome with the accent and beat sounds at the click volume', async () => {
+    const { engine, bridge } = await setup();
+    engine.startMetronome(PLAN);
+    expect(bridge.metro).toHaveBeenLastCalledWith(120, 4, 16378, 16379, 0.8, 0.8);
+    engine.startMetronome({ ...PLAN, sound: 'beep', bpm: 97, beatsPerBar: 7 });
+    expect(bridge.metro).toHaveBeenLastCalledWith(97, 7, 16382, 16383, 0.8, 0.8);
+    engine.stopMetronome();
+    expect(bridge.metroStop).toHaveBeenCalledTimes(1);
+  });
+
+  it('kit hi-hat uses the kit closed hi-hat sample, beat 1 louder', async () => {
+    const { engine, bridge } = await setup();
+    expect(engine.hasKitHihat()).toBe(true);
+    engine.startMetronome({ ...PLAN, sound: 'kit-hihat' });
+    const hat = idOf(bridge, 'hat/closed.wav');
+    expect(bridge.metro).toHaveBeenLastCalledWith(120, 4, hat, hat, 0.8 * ACCENT_GAIN, 0.8 * BEAT_GAIN);
+  });
+
+  it('maps the engine beat position to the bar beat and the time since it', async () => {
+    const { engine, bridge } = await setup();
+    bridge.stats.mockResolvedValueOnce({ ...OPENED, metroOn: true, metroBarBeat: 3, metroFramesSinceBeat: 2400 } as never);
+    await expect(engine.metronomePosition()).resolves.toEqual({ barBeat: 3, msSinceBeat: 50 });
+    bridge.stats.mockResolvedValueOnce({ ...OPENED, metroOn: false } as never);
+    await expect(engine.metronomePosition()).resolves.toBeNull();
+  });
+});
+
 describe('createIpcBridge', () => {
+  it('forwards metronome start and stop', () => {
+    const api = { metro: jest.fn(), metroStop: jest.fn() };
+    const bridge = createIpcBridge(api as unknown as NativeIpcApi);
+    bridge.metro(97, 3, 16378, 16379, 0.8, 0.48);
+    bridge.metroStop();
+    expect(api.metro).toHaveBeenCalledWith(97, 3, 16378, 16379, 0.8, 0.48);
+    expect(api.metroStop).toHaveBeenCalledTimes(1);
+  });
+
   it('unwraps ok results and turns failures into NativeEngineError with a failure kind', async () => {
     const api = {
       status: jest.fn(async (): Promise<NativeStatus> => 'ready'),

@@ -417,3 +417,172 @@ body {
 .latency-chip[data-rating='slow'] .latency-value {
   color: var(--bad);
 }
+
+/* Metronome bar: top centre. Narrower windows hide sound, meter and volume behind ⚙, and below 1076px the bar
+   moves under the top row so it never covers the name or the connection and latency corner. */
+.metronome-host {
+  position: absolute;
+  z-index: 45;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.metronome-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 6px;
+  border: 1px solid var(--stroke);
+  border-radius: 999px;
+  background: var(--panel-glass);
+  backdrop-filter: blur(10px);
+  white-space: nowrap;
+}
+
+.metronome-bar button {
+  border: 1px solid var(--stroke);
+  background: var(--panel-soft);
+  color: var(--text);
+  font: 600 13px/1 var(--font-body);
+  cursor: pointer;
+}
+
+.metronome-bar button:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.metronome-bar .metro-toggle {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 12px;
+}
+
+.metronome-bar.running .metro-toggle {
+  background: var(--accent-strong);
+}
+
+.metro-bpm-box {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.metro-bpm {
+  width: 3ch;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font: 600 22px/1 var(--font-display);
+  text-align: right;
+}
+
+.metro-bpm:focus {
+  outline: none;
+  border-bottom-color: var(--accent);
+}
+
+.metro-unit {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.metronome-bar .metro-step {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  font-size: 15px;
+}
+
+.metronome-bar .metro-tap,
+.metronome-bar .metro-more-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+}
+
+.metro-lights {
+  display: flex;
+  gap: 6px;
+  padding: 0 4px;
+}
+
+.metro-light {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.metro-light.first {
+  box-shadow: 0 0 0 1.5px var(--accent-strong);
+}
+
+.metro-light.on {
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+}
+
+.metro-light.first.on {
+  background: var(--accent-strong);
+  box-shadow: 0 0 0 1.5px var(--accent-strong), 0 0 12px var(--accent-strong);
+}
+
+.metro-more {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.metro-select {
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--stroke);
+  border-radius: 7px;
+  background: var(--panel-soft);
+  color: var(--text);
+  font: 500 12px var(--font-body);
+}
+
+.metro-volume {
+  width: 80px;
+  accent-color: var(--accent);
+}
+
+.metronome-bar .metro-more-btn {
+  display: none;
+}
+
+@media (max-width: 1319px) {
+  .metronome-bar .metro-more-btn {
+    display: block;
+  }
+
+  .metro-more {
+    display: none;
+  }
+
+  .metronome-bar.more-open .metro-more {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    display: flex;
+    padding: 8px 10px;
+    border: 1px solid var(--stroke);
+    border-radius: 12px;
+    background: var(--panel);
+  }
+}
+
+@media (max-width: 1075px) {
+  .metronome-host {
+    top: 72px;
+  }
+}

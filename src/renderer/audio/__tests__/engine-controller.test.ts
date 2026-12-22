@@ -352,6 +352,80 @@ describe('EngineController', () => {
     expect(t.ui.setActiveEngine).toHaveBeenLastCalledWith('low', null, null);
   });
 
+  describe('audio hooks for the metronome', () => {
+    function hooks(t: ReturnType<typeof setup>) {
+      const log: string[] = [];
+      t.controller.onAudioBusy(() => log.push(`busy:${t.controller.activeMode}`));
+      t.controller.onAudioReady(() => log.push(`ready:${t.controller.activeMode}`));
+      t.controller.onAudioFailed(() => log.push('failed'));
+      return log;
+    }
+
+    it('a switch says busy before the old engine goes and ready once the new one has its kit', async () => {
+      const t = setup();
+      const log = hooks(t);
+      await t.controller.switchEngine('standard');
+      await t.controller.switchEngine('low');
+      expect(log).toEqual(['busy:standard', 'busy:standard', 'ready:standard', 'busy:standard', 'busy:low', 'ready:low']);
+    });
+
+    it('a switch that keeps the kit is ready without a kit load', async () => {
+      const t = setup();
+      await t.controller.switchEngine('low');
+      const log = hooks(t);
+      await t.controller.switchEngine('ultra');
+      expect(log).toEqual(['busy:low', 'ready:ultra']);
+    });
+
+    it('an output change in a native mode says busy, then ready, because reopening the device stops the click', async () => {
+      const t = setup();
+      await t.controller.switchEngine('low');
+      const log = hooks(t);
+      await t.controller.setOutputDevice('Headphones');
+      expect(log).toEqual(['busy:low', 'ready:low']);
+    });
+
+    it('an output change in Standard keeps the click running, so it says nothing', async () => {
+      const t = setup();
+      await t.controller.switchEngine('standard');
+      const log = hooks(t);
+      await t.controller.setOutputDevice('headphones-id');
+      expect(log).toEqual([]);
+    });
+
+    it('a kit change says busy, then ready after the new kit is in', async () => {
+      const t = setup();
+      await t.controller.switchEngine('low');
+      const log = hooks(t);
+      t.setValues({ kitId: 'kit-b' });
+      await t.controller.changeKit('kit-b');
+      expect(log).toEqual(['busy:low', 'ready:low']);
+    });
+
+    it('a plain kit error still ends ready: the engine works without the kit', async () => {
+      const t = setup();
+      await t.controller.switchEngine('low');
+      const log = hooks(t);
+      t.native.loadKit.mockRejectedValueOnce(new Error('Failed to load sample a.wav: load: cannot decode'));
+      t.setValues({ kitId: 'kit-b' });
+      await t.controller.changeKit('kit-b');
+      expect(log).toEqual(['busy:low', 'ready:low']);
+    });
+
+    it('a native failure says failed once, before the fallback', async () => {
+      const t = setup();
+      await t.controller.switchEngine('ultra');
+      const log = hooks(t);
+      t.fail('crashed');
+      t.fail('crashed');
+      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(log[0]).toBe('failed');
+      expect(log.filter((l) => l === 'failed')).toHaveLength(1);
+      expect(log[log.length - 1]).toBe('ready:standard');
+    });
+  });
+
   it('on an unsupported system the native modes say what they need', async () => {
     const t = setup({ supported: false });
     await t.controller.switchEngine('low');

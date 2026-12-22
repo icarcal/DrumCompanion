@@ -275,6 +275,42 @@ describe('NativeAudioSidecar', () => {
     expect(child().written.slice(1)).toEqual(['play 3 0.5 -1 7\n', 'play 3 16 2 7\n', 'master 0.8\n']);
   });
 
+  it('writes metronome commands and refuses bad values without writing', async () => {
+    const { sidecar, child } = setup();
+    const p = sidecar.ping();
+    child().reply('{"pong":true}');
+    await p;
+    expect(sidecar.metro(120, 4, 16376, 16377, 0.8, 0.8)).toBe(true);
+    expect(sidecar.metroStop()).toBe(true);
+    const bad: [number, number, number, number, number, number][] = [
+      [NaN, 4, 1, 2, 1, 1],
+      [29, 4, 1, 2, 1, 1],
+      [301, 4, 1, 2, 1, 1],
+      [120, 0, 1, 2, 1, 1],
+      [120, 17, 1, 2, 1, 1],
+      [120, 4, 1.5, 2, 1, 1],
+      [120, 4, 1, -1, 1, 1],
+      [120, 4, 1, 2, 17, 1],
+      [120, 4, 1, 2, 1, NaN],
+    ];
+    for (const args of bad) {
+      expect(sidecar.metro(...args)).toBe(false);
+    }
+    expect(child().written.slice(1)).toEqual(['metro 120 4 16376 16377 0.8 0.8\n', 'metro-stop\n']);
+  });
+
+  it('sends no metronome command before the engine runs or after it exits', async () => {
+    const { sidecar, spawn, child } = setup();
+    expect(sidecar.metro(120, 4, 1, 2, 1, 1)).toBe(false);
+    expect(sidecar.metroStop()).toBe(false);
+    expect(spawn).not.toHaveBeenCalled();
+    const p = sidecar.ping();
+    child().emit('exit', 1);
+    await expect(p).rejects.toMatchObject({ code: 'crashed' });
+    expect(sidecar.metro(120, 4, 1, 2, 1, 1)).toBe(false);
+    expect(child().written).toEqual(['ping\n']);
+  });
+
   it('refuses a load path with a line break', async () => {
     const { sidecar, spawn } = setup();
     await expect(sidecar.load(0, 'C:/a\nquit')).rejects.toBeInstanceOf(NativeAudioError);

@@ -18,8 +18,11 @@ const nativeEngine = (platform: string): string =>
   path.join(__dirname, 'native', 'bin', platform === 'win32' ? 'drum-engine.exe' : 'drum-engine');
 const ZIG = path.join(__dirname, 'tools', 'zig', 'zig.exe');
 const BUNDLED_KITS = ['avl-black-pearl', 'avl-red-zeppelin', 'avl-blonde-bop'];
-const engineResources = (platform: string = process.platform): string[] =>
-  ['win32', 'darwin'].includes(platform) && fs.existsSync(nativeEngine(platform)) ? [nativeEngine(platform)] : [];
+const CLICK_SOUNDS = path.join(__dirname, 'assets', 'clicks');
+const extraResources = (platform: string = process.platform): string[] => [
+  CLICK_SOUNDS,
+  ...(['win32', 'darwin'].includes(platform) && fs.existsSync(nativeEngine(platform)) ? [nativeEngine(platform)] : []),
+];
 
 function buildNativeEngine(platform: string): void {
   if (process.platform !== platform) {
@@ -56,7 +59,7 @@ function copyBundledKits(resourcesDir: string): void {
 const config: ForgeConfig = {
   packagerConfig: {
     asar: true,
-    extraResource: engineResources(),
+    extraResource: extraResources(),
     name: 'DrumCompanion',
     icon: 'assets/icon',
   },
@@ -64,7 +67,7 @@ const config: ForgeConfig = {
   hooks: {
     prePackage: async (forgeConfig, platform) => {
       if (platform === 'win32' || platform === 'darwin') buildNativeEngine(platform);
-      forgeConfig.packagerConfig.extraResource = engineResources(platform);
+      forgeConfig.packagerConfig.extraResource = extraResources(platform);
     },
     packageAfterCopy: async (_forgeConfig, buildPath) => copyBundledKits(path.dirname(buildPath)),
     postPackage: async (_forgeConfig, { platform, outputPaths }) => {
@@ -89,7 +92,7 @@ const config: ForgeConfig = {
       devContentSecurityPolicy: [
         "default-src 'self' 'unsafe-inline' data:",
         "script-src 'self' 'unsafe-eval' 'unsafe-inline' data:",
-        "connect-src 'self' kit:",
+        "connect-src 'self' kit: click:",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' data: https://fonts.gstatic.com",
       ].join('; '),
