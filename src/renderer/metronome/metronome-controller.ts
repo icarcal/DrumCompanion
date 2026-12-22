@@ -22,6 +22,19 @@ const TICK_MS = 20;
 
 // Owns the metronome settings and on/off state, and drives whichever audio engine is active.
 // The beat lights follow the engine's own beat position, polled, and are moved on between polls.
+// Tells the app to keep time (full-speed timers even when the window is hidden) exactly while the metronome runs.
+export function keepingTime(view: MetronomeView, keepTime: (on: boolean) => void): MetronomeView {
+  return {
+    setRunning: (on) => {
+      keepTime(on);
+      view.setRunning(on);
+    },
+    showBeat: (barBeat) => view.showBeat(barBeat),
+    setSettings: (s) => view.setSettings(s),
+    setKitHihatMissing: (missing) => view.setKitHihatMissing(missing),
+  };
+}
+
 export class MetronomeController {
   private s: MetronomeSettings;
   private on = false;

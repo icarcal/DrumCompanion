@@ -49,7 +49,7 @@ import { LatencyReadout } from './ui/latency-readout';
 import { lookPresets } from './looks/look-presets-store';
 import { type StoredRead, debounced, load, read, save, saverWithBackup } from './storage/settings-store';
 import { MetronomeBar, metronomeKey } from './ui/metronome-bar';
-import { MetronomeController } from './metronome/metronome-controller';
+import { MetronomeController, keepingTime } from './metronome/metronome-controller';
 import { MetronomeSettings, parseMetronomeSettings } from './metronome/metronome-settings';
 import { TapTempo } from './metronome/tap-tempo';
 
@@ -210,7 +210,7 @@ const setupMetronome = (stored: unknown): void => {
 	});
 	metronome = new MetronomeController({
 		engine: () => engines.audio,
-		view: bar,
+		view: keepingTime(bar, (on) => window.electronAPI.keepTime?.(on)),
 		save: (values) => metronomeSaver.save(values),
 		initial: parseMetronomeSettings(stored),
 	});
