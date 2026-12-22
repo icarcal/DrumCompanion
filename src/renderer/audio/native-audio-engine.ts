@@ -17,6 +17,16 @@ import type { AudioEngine, LoadProgress, OutputDevice } from './audio-engine';
 import { KitDefinition, SoundKey, createRoundRobin } from './kit-model';
 import { fetchKitDefinition, planHit } from './sampler';
 import { t } from '../i18n/i18n';
+import {
+  ACCENT_GAIN,
+  ALL_CLICK_URLS,
+  BEAT_GAIN,
+  BeatPosition,
+  ClickPlan,
+  NATIVE_CLICK_IDS,
+  NATIVE_KIT_SAMPLE_LIMIT,
+  kitHihatPath,
+} from '../metronome/click-samples';
 
 export type NativeFailure = 'missing' | 'unsupported' | 'open-failed' | 'crashed' | 'timeout' | 'stopped';
 
@@ -77,7 +87,6 @@ export function createIpcBridge(api: NativeIpcApi): NativeBridge {
 }
 
 export const NATIVE_DEVICE_ALLOWANCE_MS = 3;
-const MAX_SAMPLES = 16384;
 const SUPERSEDED = 'Kit load superseded';
 export const STOP_GRACE_MS = 1500;
 
@@ -254,7 +263,7 @@ export class NativeAudioEngine implements AudioEngine {
     const { kit, sampleUrl } = await fetchKitDefinition(this.fetchFn, kitId);
     if (!current()) throw new CancelledError(SUPERSEDED);
     const total = kit.samplePaths.length;
-    if (total > MAX_SAMPLES) throw new Error(t('Kit has too many samples for the native engine ({count})', { count: total }));
+    if (total > NATIVE_KIT_SAMPLE_LIMIT) throw new Error(t('Kit has too many samples for the native engine ({count})', { count: total }));
     this.kit = null;
     this.sampleIds = new Map();
     await this.bridge.unloadAll();
@@ -273,11 +282,48 @@ export class NativeAudioEngine implements AudioEngine {
       ids.set(path, i);
       onProgress?.({ loaded: i + 1, total });
     }
+    await this.loadClicks(current);
     if (!current()) throw new CancelledError(SUPERSEDED);
     this.kit = kit;
     this.sampleIds = ids;
     this.voiceKeys = new Map([...kit.sounds.keys()].map((k, i) => [k, i]));
     this.rr = createRoundRobin();
+  }
+
+  // A kit load frees every sample in the engine, so the click sounds are loaded again after each kit.
+  private async loadClicks(current: () => boolean): Promise<void> {
+    const ids = Object.values(NATIVE_CLICK_IDS).flatMap((c) => [c.accent, c.beat]);
+    for (const [i, url] of ALL_CLICK_URLS.entries()) {
+      if (!current()) return;
+      await this.bridge.load(ids[i], url).catch(() => {});
+    }
+  }
+
+  hasKitHihat(): boolean {
+    const path = kitHihatPath(this.kit);
+    return path !== null && this.sampleIds.has(path);
+  }
+
+  startMetronome(plan: ClickPlan): void {
+    const hatPath = plan.sound === 'kit-hihat' ? kitHihatPath(this.kit) : null;
+    const hat = hatPath === null ? undefined : this.sampleIds.get(hatPath);
+    if (hat !== undefined) {
+      this.bridge.metro(plan.bpm, plan.beatsPerBar, hat, hat, plan.volume * ACCENT_GAIN, plan.volume * BEAT_GAIN);
+      return;
+    }
+    const ids = NATIVE_CLICK_IDS[plan.sound === 'kit-hihat' ? 'click' : plan.sound];
+    this.bridge.metro(plan.bpm, plan.beatsPerBar, ids.accent, ids.beat, plan.volume, plan.volume);
+  }
+
+  stopMetronome(): void {
+    this.bridge.metroStop();
+  }
+
+  async metronomePosition(): Promise<BeatPosition | null> {
+    const s = await this.bridge.stats().catch(() => null);
+    if (!s || s.metroOn !== true) return null;
+    const rate = typeof s.sampleRate === 'number' && s.sampleRate > 0 ? s.sampleRate : 48000;
+    return { barBeat: Number(s.metroBarBeat ?? 0), msSinceBeat: (Number(s.metroFramesSinceBeat ?? 0) / rate) * 1000 };
   }
 
   play(hit: PadHit, velocity: number): void {
