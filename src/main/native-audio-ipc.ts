@@ -49,4 +49,10 @@ export function registerNativeAudioIpc(
   ipcMain.on(IPC.native.master, (_e, gain: number) => {
     sidecar.master(gain);
   });
+  ipcMain.on(IPC.native.metro, (_e, bpm: number, beats: number, accentId: number, beatId: number, accentGain: number, beatGain: number) => {
+    sidecar.metro(bpm, beats, accentId, beatId, accentGain, beatGain);
+  });
+  ipcMain.on(IPC.native.metroStop, () => {
+    sidecar.metroStop();
+  });
 }

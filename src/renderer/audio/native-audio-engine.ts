@@ -37,6 +37,8 @@ export interface NativeBridge {
   shutdown(): Promise<void>;
   play(sampleId: number, gain: number, group: number, voiceKey: number, chokeGroup: number): void;
   master(gain: number): void;
+  metro(bpm: number, beats: number, accentId: number, beatId: number, accentGain: number, beatGain: number): void;
+  metroStop(): void;
   onEvent(cb: (e: NativeEvent) => void): () => void;
 }
 
@@ -68,6 +70,8 @@ export function createIpcBridge(api: NativeIpcApi): NativeBridge {
     },
     play: (id, gain, group, key, chokeGroup) => api.play(id, gain, group, key, chokeGroup),
     master: (gain) => api.master(gain),
+    metro: (bpm, beats, accentId, beatId, accentGain, beatGain) => api.metro(bpm, beats, accentId, beatId, accentGain, beatGain),
+    metroStop: () => api.metroStop(),
     onEvent: (cb) => api.onEvent(cb),
   };
 }

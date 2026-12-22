@@ -217,6 +217,19 @@ export class NativeAudioSidecar {
     return g !== null && this.send(`master ${g}`);
   }
 
+  metro(bpm: number, beats: number, accentId: number, beatId: number, accentGain: number, beatGain: number): boolean {
+    const ga = formatGain(accentGain);
+    const gb = formatGain(beatGain);
+    const isId = (id: number): boolean => isInt(id) && id >= 0;
+    if (!(bpm >= 30 && bpm <= 300) || !isInt(beats) || beats < 1 || beats > 16 || !isId(accentId) || !isId(beatId)) return false;
+    if (ga === null || gb === null || accentGain > 16 || beatGain > 16) return false;
+    return this.send(`metro ${Number(bpm.toFixed(3))} ${beats} ${accentId} ${beatId} ${ga} ${gb}`);
+  }
+
+  metroStop(): boolean {
+    return this.send('metro-stop');
+  }
+
   shutdown(): Promise<void> {
     if (this.stopping) return this.stopping;
     const child = this.child;

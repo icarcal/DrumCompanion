@@ -397,6 +397,15 @@ describe('NativeAudioEngine', () => {
 });
 
 describe('createIpcBridge', () => {
+  it('forwards metronome start and stop', () => {
+    const api = { metro: jest.fn(), metroStop: jest.fn() };
+    const bridge = createIpcBridge(api as unknown as NativeIpcApi);
+    bridge.metro(97, 3, 16378, 16379, 0.8, 0.48);
+    bridge.metroStop();
+    expect(api.metro).toHaveBeenCalledWith(97, 3, 16378, 16379, 0.8, 0.48);
+    expect(api.metroStop).toHaveBeenCalledTimes(1);
+  });
+
   it('unwraps ok results and turns failures into NativeEngineError with a failure kind', async () => {
     const api = {
       status: jest.fn(async (): Promise<NativeStatus> => 'ready'),
