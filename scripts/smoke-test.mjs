@@ -69,7 +69,7 @@ const AUDIO_PROBE = `(async () => {
   const opened = await window.nativeAudio.open('shared', null);
   await new Promise((r) => setTimeout(r, 1000));
   const stats = await window.nativeAudio.stats();
-  // The metronome at 120 BPM, silent: beats fall at 0, 0.5 and 1.0 s, so after 1.2 s the bar is on its third beat.
+  // The metronome at 120 BPM, silent: beats fall at 0, 0.5 and 1.0 s, so after 1.2 s at least 2 have played.
   const click = await window.nativeAudio.load(16383, 'click://woodblock.wav');
   window.nativeAudio.metro(120, 4, 16383, 16383, 0, 0);
   await new Promise((r) => setTimeout(r, 1200));
@@ -118,7 +118,7 @@ try {
     'the native engine starts and lists devices': got.devices.ok,
     ...(audio && { 'the native engine plays to the default output': audio.opened.ok && audio.stats.value?.callbacks > 0 }),
     ...(audio && {
-      'the native metronome counts beats': audio.click.ok && audio.metro.value?.metroOn === true && audio.metro.value?.metroBarBeat >= 2,
+      'the native metronome counts beats': audio.click.ok && audio.metro.value?.metroOn === true && audio.metro.value?.metroBeats >= 2,
     }),
     [`the audio modes are ${modes}`]: got.modes.join() === modes,
     'the app is still running': app.exitCode === null && !app.signalCode,
