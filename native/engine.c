@@ -60,7 +60,7 @@ static void thread_join(Thread t) { pthread_join(t, NULL); }
 #define CHANNELS 2
 #define MAX_VOICES 64
 #define MAX_VOICES_PER_KEY 8
-#define CLICK_VOICES 4
+#define CLICK_VOICES 8
 #define STEAL_FADE_MS 30.0f
 #define MASTER_RAMP_MS 10.0f
 #define MAX_SAMPLES 16384
@@ -229,17 +229,29 @@ static void mixer_metro_stop(Mixer *m) {
   atomic_store(&g_metroOn, 0);
 }
 
+static void voice_fade(Voice *v, float ms);
+
 static void metro_click(Mixer *m, int32_t id, float gain, uint32_t delay) {
   if (id < 0 || id >= MAX_SAMPLES) return;
   float *data = atomic_load_explicit(&g_slots[id].data, memory_order_acquire);
   if (!data) return;
+  // Keep one voice of headroom: when all but one are sounding, the oldest fades out, so a long click is never cut.
+  int live = 0;
+  Voice *oldest = NULL;
+  for (int i = 0; i < CLICK_VOICES; i++) {
+    Voice *v = &m->clicks[i];
+    if (!v->active || v->fading) continue;
+    live++;
+    if (!oldest || v->serial < oldest->serial) oldest = v;
+  }
+  if (live >= CLICK_VOICES - 1) voice_fade(oldest, STEAL_FADE_MS);
   Voice *slot = NULL;
   for (int i = 0; i < CLICK_VOICES && !slot; i++)
     if (!m->clicks[i].active) slot = &m->clicks[i];
   if (!slot) {
     slot = &m->clicks[0];
     for (int i = 1; i < CLICK_VOICES; i++)
-      if (m->clicks[i].serial < slot->serial) slot = &m->clicks[i];
+      if (m->clicks[i].fade < slot->fade) slot = &m->clicks[i];
   }
   *slot = (Voice){ .active = 1, .data = data, .gain = gain, .fade = 1.0f, .delay = delay, .serial = ++m->serial,
                    .frames = atomic_load_explicit(&g_slots[id].frames, memory_order_relaxed),
@@ -277,9 +289,22 @@ static void render_clicks(Mixer *m, float *out, uint32_t frames) {
     const float *src = v->data + (size_t)v->pos * ch;
     const uint32_t r = ch - 1;
     float *dst = out + 2 * (size_t)start;
-    for (uint32_t f = 0; f < n; f++) {
-      dst[2 * f] += src[ch * f] * v->gain;
-      dst[2 * f + 1] += src[ch * f + r] * v->gain;
+    if (!v->fading) {
+      for (uint32_t f = 0; f < n; f++) {
+        dst[2 * f] += src[ch * f] * v->gain;
+        dst[2 * f + 1] += src[ch * f + r] * v->gain;
+      }
+    } else {
+      float fade = v->fade;
+      uint32_t fl = v->fadeLeft;
+      for (uint32_t f = 0; f < n && fl; f++) {
+        fade = --fl ? fade - v->fadeStep : 0.0f;
+        dst[2 * f] += src[ch * f] * v->gain * fade;
+        dst[2 * f + 1] += src[ch * f + r] * v->gain * fade;
+      }
+      v->fade = fade;
+      v->fadeLeft = fl;
+      if (!fl) { v->active = 0; continue; }
     }
     v->pos += n;
     if (v->pos >= v->frames) v->active = 0;
@@ -1123,6 +1148,23 @@ static void selftest_metro(void) {
   check(approx(buf[2 * 10000], 0.5f + 0.1f + 0.1f, 1e-6f) && approx(buf[2 * 9000], 0.6f, 1e-6f),
         "metronome: at 300 BPM a click still sounding overlaps the next in full");
   check(st_active(1) == 1, "metronome: clicks do not steal the drum voice");
+
+  st_reset();
+  st_publish(14, ENGINE_RATE * 2, 1, gen_long);
+  st_metro(300.0f, 4, 14, 14, 1.0f, 1.0f);
+  static float longBuf[ENGINE_RATE * 3 * CHANNELS];
+  float worstDrop = 0.0f;
+  // Blocks of 512 frames do not line up with the 9600-frame beats, so a cut at a block start shows as a drop.
+  for (uint32_t done = 0; done < ENGINE_RATE * 3; done += 512) {
+    uint32_t n = ENGINE_RATE * 3 - done < 512 ? ENGINE_RATE * 3 - done : 512;
+    mixer_process(&g_mixer, &g_ring, longBuf + 2 * done, n);
+  }
+  for (uint32_t f = 1; f < ENGINE_RATE * 3; f++) {
+    float drop = longBuf[2 * (f - 1)] - longBuf[2 * f];
+    if (drop > worstDrop) worstDrop = drop;
+  }
+  check(approx(longBuf[2 * (6 * 9600 + 100)], 0.7f, 1e-5f), "metronome: at 300 BPM seven 2 s clicks all sound in full");
+  check(worstDrop < 0.01f, "metronome: a click that runs out of voices fades out instead of cutting off");
 
   st_reset();
   st_metro(120.0f, 4, 10, 11, 1.0f, 1.0f);
