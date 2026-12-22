@@ -101,6 +101,9 @@ export class NativeAudioEngine implements AudioEngine {
   private voiceKeys = new Map<SoundKey, number>();
   private rr = createRoundRobin();
   private loadSeq = 0;
+  private clicks: Promise<void> | null = null;
+  private clicksLoaded = false;
+  private metroPlan: ClickPlan | null = null;
   private unsubscribe: (() => void) | null = null;
   private failureCb: ((failure: NativeFailure) => void) | null = null;
   private stopTimer: ReturnType<typeof setTimeout> | null = null;
@@ -160,6 +163,8 @@ export class NativeAudioEngine implements AudioEngine {
     this.loadSeq++;
     this.kit = null;
     this.sampleIds = new Map();
+    this.forgetClicks();
+    this.metroPlan = null;
     this.opened = null;
     this.mode = null;
     await this.bridge.shutdown().catch(() => {});
@@ -267,6 +272,10 @@ export class NativeAudioEngine implements AudioEngine {
     this.kit = null;
     this.sampleIds = new Map();
     await this.bridge.unloadAll();
+    // Clicks first, so a kit that fails to load still leaves a working metronome.
+    this.forgetClicks();
+    await this.ensureClicks();
+    if (!current()) throw new CancelledError(SUPERSEDED);
     const ids = new Map<string, number>();
     for (let i = 0; i < total; i++) {
       if (!current()) throw new CancelledError(SUPERSEDED);
@@ -282,21 +291,28 @@ export class NativeAudioEngine implements AudioEngine {
       ids.set(path, i);
       onProgress?.({ loaded: i + 1, total });
     }
-    await this.loadClicks(current);
-    if (!current()) throw new CancelledError(SUPERSEDED);
     this.kit = kit;
     this.sampleIds = ids;
     this.voiceKeys = new Map([...kit.sounds.keys()].map((k, i) => [k, i]));
     this.rr = createRoundRobin();
   }
 
-  // A kit load frees every sample in the engine, so the click sounds are loaded again after each kit.
-  private async loadClicks(current: () => boolean): Promise<void> {
-    const ids = Object.values(NATIVE_CLICK_IDS).flatMap((c) => [c.accent, c.beat]);
-    for (const [i, url] of ALL_CLICK_URLS.entries()) {
-      if (!current()) return;
-      await this.bridge.load(ids[i], url).catch(() => {});
-    }
+  // Every kit load and every engine restart frees all samples, so the click sounds are loaded again after each.
+  // A click sound that fails to load only silences that sound.
+  private ensureClicks(): Promise<void> {
+    if (this.clicks) return this.clicks;
+    const clicks: Promise<void> = (async () => {
+      const ids = Object.values(NATIVE_CLICK_IDS).flatMap((c) => [c.accent, c.beat]);
+      for (const [i, url] of ALL_CLICK_URLS.entries()) await this.bridge.load(ids[i], url).catch(() => {});
+      if (this.clicks === clicks) this.clicksLoaded = true;
+    })();
+    this.clicks = clicks;
+    return clicks;
+  }
+
+  private forgetClicks(): void {
+    this.clicks = null;
+    this.clicksLoaded = false;
   }
 
   hasKitHihat(): boolean {
@@ -305,6 +321,17 @@ export class NativeAudioEngine implements AudioEngine {
   }
 
   startMetronome(plan: ClickPlan): void {
+    this.metroPlan = plan;
+    if (this.clicksLoaded) {
+      this.sendMetronome(plan);
+      return;
+    }
+    void this.ensureClicks().then(() => {
+      if (this.metroPlan === plan) this.sendMetronome(plan);
+    });
+  }
+
+  private sendMetronome(plan: ClickPlan): void {
     const hatPath = plan.sound === 'kit-hihat' ? kitHihatPath(this.kit) : null;
     const hat = hatPath === null ? undefined : this.sampleIds.get(hatPath);
     if (hat !== undefined) {
@@ -316,6 +343,7 @@ export class NativeAudioEngine implements AudioEngine {
   }
 
   stopMetronome(): void {
+    this.metroPlan = null;
     this.bridge.metroStop();
   }
 

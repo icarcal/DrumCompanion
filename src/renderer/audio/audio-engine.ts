@@ -81,7 +81,9 @@ export class WebAudioEngine implements AudioEngine {
   private outputDeviceId: string | null = null;
   private released = false;
   private clickBuffers = new Map<string, AudioBuffer>();
+  private clickLoad: Promise<void> | null = null;
   private metro: MetroRun | null = null;
+  private pendingMetro: ClickPlan | null = null;
 
   constructor(
     ctx?: AudioContext,
@@ -187,12 +189,21 @@ export class WebAudioEngine implements AudioEngine {
     this.buffers = buffers;
     this.rr = createRoundRobin();
     this.voices.clear();
-    if (this.clickBuffers.size === 0) await this.loadClicks(ctx);
+    await this.ensureClicks(ctx);
+  }
+
+  // Loads any click sound not loaded yet, independently of the kit; a sound that fails is tried again next time.
+  private ensureClicks(ctx: AudioContext): Promise<void> {
+    if (ALL_CLICK_URLS.every((url) => this.clickBuffers.has(url))) return Promise.resolve();
+    this.clickLoad ??= this.loadClicks(ctx).finally(() => {
+      this.clickLoad = null;
+    });
+    return this.clickLoad;
   }
 
   private async loadClicks(ctx: AudioContext): Promise<void> {
     await Promise.all(
-      ALL_CLICK_URLS.map(async (url) => {
+      ALL_CLICK_URLS.filter((url) => !this.clickBuffers.has(url)).map(async (url) => {
         try {
           const res = await this.fetchFn(url);
           if (res.ok) this.clickBuffers.set(url, await ctx.decodeAudioData(await res.arrayBuffer()));
@@ -212,6 +223,22 @@ export class WebAudioEngine implements AudioEngine {
     if (this.released) return;
     const ctx = this.ensureCtx();
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    if (!this.metro && !this.clickPick(plan)) {
+      // Wait for the click sounds rather than run silent beats; start anyway if they cannot load.
+      this.pendingMetro = plan;
+      void this.ensureClicks(ctx).then(() => {
+        if (this.pendingMetro !== plan || this.released) return;
+        this.pendingMetro = null;
+        this.beginMetronome(ctx, plan);
+      });
+      return;
+    }
+    this.pendingMetro = null;
+    if (!this.clickPick(plan)) void this.ensureClicks(ctx);
+    this.beginMetronome(ctx, plan);
+  }
+
+  private beginMetronome(ctx: AudioContext, plan: ClickPlan): void {
     const m = this.metro;
     if (m) {
       m.clock.retempo(plan.bpm, ctx.currentTime);
@@ -232,6 +259,7 @@ export class WebAudioEngine implements AudioEngine {
   }
 
   stopMetronome(): void {
+    this.pendingMetro = null;
     const m = this.metro;
     if (!m) return;
     this.metro = null;

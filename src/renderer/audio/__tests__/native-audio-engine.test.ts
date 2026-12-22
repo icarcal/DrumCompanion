@@ -101,7 +101,7 @@ describe('NativeAudioEngine', () => {
     await engine.loadKit('a', (p) => progress.push([p.loaded, p.total]));
     expect(bridge.unloadAll).toHaveBeenCalledTimes(1);
     expect(bridge.unloadAll.mock.invocationCallOrder[0]).toBeLessThan(bridge.load.mock.invocationCallOrder[0]);
-    const urls = (bridge.load.mock.calls as unknown as [number, string][]).map(([id, url]) => [id, url]);
+    const urls = (bridge.load.mock.calls as unknown as [number, string][]).filter(([id]) => id < 16376);
     expect(urls.slice(0, 4)).toEqual([
       [0, 'kit://a/sfz%20dir/snare/1.wav'],
       [1, 'kit://a/sfz%20dir/snare/3%20b.wav'],
@@ -272,9 +272,17 @@ describe('NativeAudioEngine', () => {
     const { bridge } = makeBridge();
     const engine = new NativeAudioEngine(bridge as unknown as NativeBridge, makeFetch());
     await engine.start('shared', null);
-    bridge.load.mockRejectedValueOnce(new NativeEngineError('timeout', 'no answer'));
+    const failFirstKitSample = (error: Error) => {
+      let failed = false;
+      bridge.load.mockImplementation(async (_id: number, url: string) => {
+        if (url.startsWith('click://') || failed) return 1000;
+        failed = true;
+        throw error;
+      });
+    };
+    failFirstKitSample(new NativeEngineError('timeout', 'no answer'));
     await expect(engine.loadKit('a')).rejects.toMatchObject({ failure: 'timeout', message: 'Failed to load sample snare/1.wav: no answer' });
-    bridge.load.mockRejectedValueOnce(new NativeEngineError('open-failed', 'load: cannot decode'));
+    failFirstKitSample(new NativeEngineError('open-failed', 'load: cannot decode'));
     const err = await engine.loadKit('a').catch((e) => e);
     expect(err).not.toBeInstanceOf(NativeEngineError);
     expect(err.message).toBe('Failed to load sample snare/1.wav: load: cannot decode');
@@ -405,7 +413,7 @@ describe('NativeAudioEngine metronome', () => {
   it('loads the built-in click sounds after each kit, at the reserved sample ids', async () => {
     const { bridge } = await setup();
     const loads = bridge.load.mock.calls as unknown as [number, string][];
-    expect(loads.slice(4).sort((a, b) => a[0] - b[0])).toEqual([
+    expect(loads.filter(([id]) => id >= 16376).sort((a, b) => a[0] - b[0])).toEqual([
       [16376, 'click://click-accent.wav'],
       [16377, 'click://click.wav'],
       [16378, 'click://woodblock-accent.wav'],
@@ -415,6 +423,46 @@ describe('NativeAudioEngine metronome', () => {
       [16382, 'click://beep-accent.wav'],
       [16383, 'click://beep.wav'],
     ]);
+  });
+
+  const clickLoads = (bridge: ReturnType<typeof makeBridge>['bridge']) =>
+    (bridge.load.mock.calls as unknown as [number, string][]).filter(([, url]) => url.startsWith('click://'));
+
+  it('a kit with a sample that fails to load still leaves the click sounds loaded', async () => {
+    const { bridge } = makeBridge();
+    bridge.load.mockImplementation(async (_id: number, url: string) => {
+      if (url.startsWith('kit://')) throw new Error('load: cannot decode');
+      return 1;
+    });
+    const engine = new NativeAudioEngine(bridge as unknown as NativeBridge, makeFetch());
+    await engine.start('shared', null);
+    await expect(engine.loadKit('a')).rejects.toThrow('cannot decode');
+    expect(clickLoads(bridge)).toHaveLength(8);
+    const lastUnload = Math.max(...bridge.unloadAll.mock.invocationCallOrder);
+    const clickOrder = bridge.load.mock.invocationCallOrder.filter((_, i) => (bridge.load.mock.calls[i] as unknown as [number, string])[1].startsWith('click://'));
+    expect(clickOrder.every((o) => o > lastUnload)).toBe(true);
+  });
+
+  it('with no kit loaded, starting the metronome loads the click sounds first, then starts the click', async () => {
+    const { bridge } = makeBridge();
+    const engine = new NativeAudioEngine(bridge as unknown as NativeBridge, makeFetch());
+    await engine.start('shared', null);
+    engine.startMetronome(PLAN);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(clickLoads(bridge)).toHaveLength(8);
+    expect(bridge.metro).toHaveBeenCalledTimes(1);
+    expect(bridge.metro).toHaveBeenCalledWith(120, 4, 16378, 16379, 0.8, 0.8);
+    expect(bridge.metro.mock.invocationCallOrder[0]).toBeGreaterThan(Math.max(...bridge.load.mock.invocationCallOrder));
+  });
+
+  it('a metronome stopped while its click sounds are still loading never starts', async () => {
+    const { bridge } = makeBridge();
+    const engine = new NativeAudioEngine(bridge as unknown as NativeBridge, makeFetch());
+    await engine.start('shared', null);
+    engine.startMetronome(PLAN);
+    engine.stopMetronome();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(bridge.metro).not.toHaveBeenCalled();
   });
 
   it('refuses a kit that would use the click sample ids', async () => {

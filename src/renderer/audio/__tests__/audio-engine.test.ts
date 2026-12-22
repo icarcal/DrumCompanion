@@ -370,7 +370,7 @@ describe('WebAudioEngine metronome', () => {
     'click://click.wav': 6,
   };
 
-  async function metroSetup(kitMapping?: object) {
+  async function metroSetup(kitMapping?: object, kit: 'load' | 'none' | 'fail' = 'load') {
     const ctx = new FakeCtx();
     const starts: { when: number; at: number; tag: number }[] = [];
     const origCreate = ctx.createBufferSource.bind(ctx);
@@ -386,11 +386,13 @@ describe('WebAudioEngine metronome', () => {
       if (url.startsWith('click://')) {
         return { ok: true, status: 200, arrayBuffer: async () => new Uint8Array([BYTES[url] ?? 5]).buffer };
       }
+      if (kit === 'fail' && url.startsWith('kit://') && url.endsWith('.wav')) return { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) };
       const res = await base.fn(url);
       return url.endsWith('hat/closed.wav') ? { ...res, arrayBuffer: async () => new Uint8Array([3]).buffer } : res;
     }) as unknown as typeof fetch;
     const engine = new WebAudioEngine(ctx as unknown as AudioContext, fn);
-    await engine.loadKit('a');
+    if (kit === 'load') await engine.loadKit('a');
+    if (kit === 'fail') await expect(engine.loadKit('a')).rejects.toThrow();
     jest.useFakeTimers();
     const advance = (seconds: number): void => {
       for (let i = 0; i < Math.round(seconds / 0.025); i++) {
@@ -415,6 +417,32 @@ describe('WebAudioEngine metronome', () => {
     expect(c.slice(0, 5).map((s) => s.when)).toEqual([t0, t0 + 0.5, t0 + 1, t0 + 1.5, t0 + 2]);
     expect(c.slice(0, 5).map((s) => s.tag)).toEqual([9, 8, 8, 8, 9]);
     expect(c.every((s) => s.when >= s.at)).toBe(true);
+  });
+
+  it('clicks with no kit loaded: the click sounds load when the metronome starts', async () => {
+    const { engine, advance, clicks } = await metroSetup(undefined, 'none');
+    engine.startMetronome(PLAN);
+    await jest.runOnlyPendingTimersAsync();
+    advance(1);
+    expect(clicks().length).toBeGreaterThanOrEqual(2);
+    expect(clicks()[0].tag).toBe(9);
+  });
+
+  it('a metronome stopped while its click sounds are still loading never starts', async () => {
+    const { engine, advance, clicks } = await metroSetup(undefined, 'none');
+    engine.startMetronome(PLAN);
+    engine.stopMetronome();
+    await jest.runOnlyPendingTimersAsync();
+    advance(1);
+    expect(clicks()).toHaveLength(0);
+  });
+
+  it('clicks after a kit fails to load', async () => {
+    const { engine, advance, clicks } = await metroSetup(undefined, 'fail');
+    engine.startMetronome(PLAN);
+    await jest.runOnlyPendingTimersAsync();
+    advance(1);
+    expect(clicks().length).toBeGreaterThanOrEqual(2);
   });
 
   it('sends clicks around the master volume, at the click volume', async () => {
