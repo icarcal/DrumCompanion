@@ -5,6 +5,7 @@ import { clicksRootFor, handleClickRequest } from './click-sounds';
 import { devRootFor, handleKitRequest, kitsRootsFor, listKits } from './kit-protocol';
 import { NativeAudioSidecar, engineExePathFor } from './native-audio';
 import { registerNativeAudioIpc } from './native-audio-ipc';
+import { registerKeepTimeIpc } from './keep-time';
 import { IPC } from '../shared/ipc';
 import { pickLanguage } from '../shared/language';
 
@@ -45,9 +46,6 @@ const createWindow = (): void => {
       preload: MAIN_WINDOW_PRELOAD_WEBPACK_ENTRY,
       contextIsolation: true,
       nodeIntegration: false,
-      // Keep timers at full rate when the window is hidden or minimised: the Standard-mode metronome schedules its
-      // clicks from a 25 ms timer, which Chromium would otherwise slow to once a second.
-      backgroundThrottling: false,
     },
   });
 
@@ -75,6 +73,8 @@ ipcMain.handle(IPC.saveSettings, (_event, key: string, value: unknown) => {
 ipcMain.handle(IPC.loadSettings, (_event, key: string) => {
   return store.get(key);
 });
+
+registerKeepTimeIpc(ipcMain);
 
 ipcMain.on(IPC.language, (event) => {
   event.returnValue = pickLanguage(store.get('language'), app.getPreferredSystemLanguages());

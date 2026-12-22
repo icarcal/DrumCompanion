@@ -1,6 +1,6 @@
 import type { AudioEngine } from '../../audio/audio-engine';
 import type { BeatPosition, ClickPlan } from '../click-samples';
-import { MetronomeController, MetronomeView } from '../metronome-controller';
+import { MetronomeController, MetronomeView, keepingTime } from '../metronome-controller';
 import { DEFAULT_METRONOME, MetronomeSettings } from '../metronome-settings';
 
 function setup(initial: MetronomeSettings = DEFAULT_METRONOME) {
@@ -147,5 +147,22 @@ describe('MetronomeController', () => {
     t.engine.metronomePosition.mockClear();
     jest.advanceTimersByTime(1000);
     expect(t.engine.metronomePosition).not.toHaveBeenCalled();
+  });
+});
+
+describe('keepingTime', () => {
+  it('asks to keep time while the metronome runs, and passes everything on to the view', () => {
+    const view = { setRunning: jest.fn(), showBeat: jest.fn(), setSettings: jest.fn(), setKitHihatMissing: jest.fn() };
+    const keepTime = jest.fn();
+    const wrapped = keepingTime(view, keepTime);
+    wrapped.setRunning(true);
+    expect(keepTime).toHaveBeenLastCalledWith(true);
+    expect(view.setRunning).toHaveBeenLastCalledWith(true);
+    wrapped.setRunning(false);
+    expect(keepTime).toHaveBeenLastCalledWith(false);
+    wrapped.showBeat(2);
+    expect(view.showBeat).toHaveBeenCalledWith(2);
+    wrapped.setKitHihatMissing(true);
+    expect(view.setKitHihatMissing).toHaveBeenCalledWith(true);
   });
 });

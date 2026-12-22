@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveSettings: (key, value) => ipcRenderer.invoke(IPC.saveSettings, key, value),
   loadSettings: (key) => ipcRenderer.invoke(IPC.loadSettings, key),
   listKits: () => ipcRenderer.invoke(IPC.listKits),
+  keepTime: (on) => ipcRenderer.send(IPC.keepTime, on === true),
 } satisfies ElectronApi);
 
 contextBridge.exposeInMainWorld('nativeAudio', {

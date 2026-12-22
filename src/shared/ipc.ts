@@ -5,6 +5,7 @@ export const IPC = {
   loadSettings: 'load-settings',
   listKits: 'list-kits',
   language: 'language',
+  keepTime: 'keep-time',
   native: {
     status: 'native-audio:status',
     devices: 'native-audio:devices',
@@ -33,6 +34,7 @@ export interface ElectronApi {
   saveSettings(key: string, value: unknown): Promise<void>;
   loadSettings(key: string): Promise<unknown>;
   listKits(): Promise<KitInfo[]>;
+  keepTime?(on: boolean): void;
 }
 
 export type NativeStatus = 'ready' | 'missing' | 'unsupported';
