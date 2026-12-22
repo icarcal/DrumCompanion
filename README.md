@@ -13,7 +13,7 @@
 
 </div>
 
-![The kit from the drummer's seat, with a ring of the last 8 seconds of hits on the floor around it](docs/images/ring.jpg)
+![The kit from the drummer's seat, with the metronome at the top and a ring of the last 8 seconds of hits on the floor around it](docs/images/ring.jpg)
 
 DrumCompanion turns an electronic drum kit into a practice rig: hit a pad and you hear a sampled drum through your computer and see it on screen. Built with Electron, Web MIDI, Web Audio and three.js, and tested with a Yamaha DTX432K.
 
@@ -182,14 +182,16 @@ The English text is the lookup key, so new text in the code needs an entry in ev
 - `node scripts/smoke-test.mjs <app executable>` - Start a packaged app and check its window, kits, native engine and metronome
 - `python scripts/make-icon.py` - Redraw the app icon in `assets/` (needs Pillow)
 - `node scripts/make-clicks.mjs` - Redraw the metronome click sounds in `assets/clicks/`
+- `node scripts/readme-shots.mjs <app executable>` - Redraw the README screenshots in `docs/images/` from a packaged app (a pretend MIDI kit plays a short groove; the sound is muted)
 
 ## Releasing
 
 Every push to `main` runs the tests and a build check. Pushing a version tag builds the Windows installer and zip and the Mac zips on GitHub and publishes them as a release (`.github/workflows/release.yml`):
 
 1. Optional: write the release notes in `docs/releases/vX.Y.Z.md`. Without that file, GitHub lists the changes.
-2. Commit everything, then run `npm version X.Y.Z` (or `patch`, `minor`). It updates `package.json`, commits and tags.
-3. `git push --follow-tags`
+2. Update the screenshots: `npm run package`, then `node scripts/readme-shots.mjs out/DrumCompanion-win32-x64/DrumCompanion.exe`. Look at them before committing.
+3. Commit everything, then run `npm version X.Y.Z` (or `patch`, `minor`). It updates `package.json`, commits and tags.
+4. `git push --follow-tags`
 
 The release is only published if the type check, the tests and the build pass. The three bundled drum kits come from the v0.1.0 release, because their website does not allow downloads from GitHub's machines: keep that release. To try the build without publishing, run the **Release** workflow by hand from the Actions tab.
 

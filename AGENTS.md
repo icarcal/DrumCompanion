@@ -9,6 +9,7 @@
 - After a PR is merged, update the GitHub project item status to **DONE**.
 - Follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for all commit messages.
 - Spawn more agents to each task if needed
+- Keep the README screenshots current: redraw them with `scripts/readme-shots.mjs` whenever the UI changes and before every release.
 
 ## Conventional Commits
 
