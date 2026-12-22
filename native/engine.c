@@ -60,6 +60,7 @@ static void thread_join(Thread t) { pthread_join(t, NULL); }
 #define CHANNELS 2
 #define MAX_VOICES 64
 #define MAX_VOICES_PER_KEY 8
+#define CLICK_VOICES 4
 #define STEAL_FADE_MS 30.0f
 #define MASTER_RAMP_MS 10.0f
 #define MAX_SAMPLES 16384
@@ -85,14 +86,18 @@ typedef struct {
 
 static SampleSlot g_slots[MAX_SAMPLES];
 
-enum { CMD_PLAY = 1, CMD_CHOKE, CMD_MASTER };
+enum { CMD_PLAY = 1, CMD_CHOKE, CMD_MASTER, CMD_METRO, CMD_METRO_STOP };
 
 typedef struct {
   int type;
   int32_t sample;
+  int32_t sample2;
   int32_t group;
   int32_t key;
+  int32_t beats;
   float gain;
+  float gain2;
+  float bpm;
   float fadeMs;
   uint32_t gen;
 } Cmd;
@@ -139,11 +144,30 @@ typedef struct {
   float fade;
   float fadeStep;
   uint32_t fadeLeft;
+  uint32_t delay;
   uint64_t serial;
 } Voice;
 
+// Beat k plays at anchorFrame + llround((k - anchorIndex) * framesPerBeat): computed, never accumulated.
+typedef struct {
+  int on;
+  double framesPerBeat;
+  uint64_t anchorFrame;
+  uint64_t anchorIndex;
+  uint64_t nextIndex;
+  uint64_t barStart;
+  int32_t beats;
+  int32_t accentId;
+  int32_t beatId;
+  float accentGain;
+  float beatGain;
+} Metro;
+
 typedef struct {
   Voice voices[MAX_VOICES];
+  Voice clicks[CLICK_VOICES];
+  Metro metro;
+  uint64_t frame;
   uint64_t serial;
   float master;
   float masterTarget;
@@ -152,8 +176,17 @@ typedef struct {
   uint32_t seenKillGen;
 } Mixer;
 
+static _Atomic int g_metroOn = 0;
+static _Atomic uint64_t g_metroBeats = 0;
+static _Atomic uint32_t g_metroBarBeat = 0;
+static _Atomic uint64_t g_metroBeatFrame = 0;
+static _Atomic uint64_t g_mixFrame = 0;
+
 static void mixer_init(Mixer *m) {
   memset(m->voices, 0, sizeof m->voices);
+  memset(m->clicks, 0, sizeof m->clicks);
+  memset(&m->metro, 0, sizeof m->metro);
+  m->frame = 0;
   m->serial = 0;
   m->master = m->masterTarget = 1.0f;
   m->masterStep = 0.0f;
@@ -163,6 +196,94 @@ static void mixer_init(Mixer *m) {
 
 static void mixer_kill_all(Mixer *m) {
   for (int i = 0; i < MAX_VOICES; i++) m->voices[i].active = 0;
+  for (int i = 0; i < CLICK_VOICES; i++) m->clicks[i].active = 0;
+}
+
+static uint64_t metro_frame_of(const Metro *t, uint64_t k) {
+  return t->anchorFrame + (uint64_t)llround((double)(k - t->anchorIndex) * t->framesPerBeat);
+}
+
+static void mixer_metro(Mixer *m, const Cmd *c) {
+  Metro *t = &m->metro;
+  if (!t->on) {
+    t->on = 1;
+    t->anchorFrame = m->frame;
+    t->anchorIndex = t->nextIndex = t->barStart = 0;
+    atomic_store(&g_metroBeats, 0);
+  } else {
+    t->anchorFrame = metro_frame_of(t, t->nextIndex);
+    t->anchorIndex = t->nextIndex;
+    if (c->beats != t->beats) t->barStart = t->nextIndex;
+  }
+  t->framesPerBeat = (double)ENGINE_RATE * 60.0 / (double)c->bpm;
+  t->beats = c->beats;
+  t->accentId = c->sample;
+  t->beatId = c->sample2;
+  t->accentGain = c->gain;
+  t->beatGain = c->gain2;
+  atomic_store(&g_metroOn, 1);
+}
+
+static void mixer_metro_stop(Mixer *m) {
+  m->metro.on = 0;
+  atomic_store(&g_metroOn, 0);
+}
+
+static void metro_click(Mixer *m, int32_t id, float gain, uint32_t delay) {
+  if (id < 0 || id >= MAX_SAMPLES) return;
+  float *data = atomic_load_explicit(&g_slots[id].data, memory_order_acquire);
+  if (!data) return;
+  Voice *slot = NULL;
+  for (int i = 0; i < CLICK_VOICES && !slot; i++)
+    if (!m->clicks[i].active) slot = &m->clicks[i];
+  if (!slot) {
+    slot = &m->clicks[0];
+    for (int i = 1; i < CLICK_VOICES; i++)
+      if (m->clicks[i].serial < slot->serial) slot = &m->clicks[i];
+  }
+  *slot = (Voice){ .active = 1, .data = data, .gain = gain, .fade = 1.0f, .delay = delay, .serial = ++m->serial,
+                   .frames = atomic_load_explicit(&g_slots[id].frames, memory_order_relaxed),
+                   .channels = atomic_load_explicit(&g_slots[id].channels, memory_order_relaxed) };
+}
+
+static void metro_schedule(Mixer *m, uint32_t frames) {
+  Metro *t = &m->metro;
+  if (!t->on) return;
+  uint64_t end = m->frame + frames;
+  for (;;) {
+    uint64_t at = metro_frame_of(t, t->nextIndex);
+    if (at >= end) break;
+    uint32_t bar = (uint32_t)((t->nextIndex - t->barStart) % (uint64_t)t->beats);
+    uint32_t delay = at > m->frame ? (uint32_t)(at - m->frame) : 0;
+    if (bar == 0) metro_click(m, t->accentId, t->accentGain, delay);
+    else metro_click(m, t->beatId, t->beatGain, delay);
+    atomic_store(&g_metroBarBeat, bar);
+    atomic_store(&g_metroBeatFrame, at);
+    atomic_fetch_add(&g_metroBeats, 1);
+    t->nextIndex++;
+  }
+}
+
+static void render_clicks(Mixer *m, float *out, uint32_t frames) {
+  for (int i = 0; i < CLICK_VOICES; i++) {
+    Voice *v = &m->clicks[i];
+    if (!v->active) continue;
+    if (v->delay >= frames) { v->delay -= frames; continue; }
+    uint32_t start = v->delay;
+    v->delay = 0;
+    uint32_t left = v->frames - v->pos;
+    uint32_t n = frames - start < left ? frames - start : left;
+    const uint32_t ch = v->channels;
+    const float *src = v->data + (size_t)v->pos * ch;
+    const uint32_t r = ch - 1;
+    float *dst = out + 2 * (size_t)start;
+    for (uint32_t f = 0; f < n; f++) {
+      dst[2 * f] += src[ch * f] * v->gain;
+      dst[2 * f + 1] += src[ch * f + r] * v->gain;
+    }
+    v->pos += n;
+    if (v->pos >= v->frames) v->active = 0;
+  }
 }
 
 static void voice_fade(Voice *v, float ms) {
@@ -250,6 +371,8 @@ static void mixer_apply(Mixer *m, const Cmd *c) {
     case CMD_PLAY: mixer_play(m, c->sample, c->gain, c->group, c->key); break;
     case CMD_CHOKE: mixer_choke(m, c->group, c->fadeMs); break;
     case CMD_MASTER: mixer_master(m, c->gain); break;
+    case CMD_METRO: mixer_metro(m, c); break;
+    case CMD_METRO_STOP: mixer_metro_stop(m); break;
     default: break;
   }
 }
@@ -266,6 +389,7 @@ static inline float soft_clip(float x) {
 
 static void mixer_render(Mixer *m, float *out, uint32_t frames) {
   memset(out, 0, (size_t)frames * CHANNELS * sizeof(float));
+  metro_schedule(m, frames);
 
   for (int i = 0; i < MAX_VOICES; i++) {
     Voice *v = &m->voices[i];
@@ -304,9 +428,13 @@ static void mixer_render(Mixer *m, float *out, uint32_t frames) {
       else m->master += m->masterStep;
     }
     float mg = m->master;
-    out[2 * f] = soft_clip(out[2 * f] * mg);
-    out[2 * f + 1] = soft_clip(out[2 * f + 1] * mg);
+    out[2 * f] *= mg;
+    out[2 * f + 1] *= mg;
   }
+  render_clicks(m, out, frames);
+  for (uint32_t f = 0; f < frames * CHANNELS; f++) out[f] = soft_clip(out[f]);
+  m->frame += frames;
+  atomic_store_explicit(&g_mixFrame, m->frame, memory_order_relaxed);
 }
 
 static void mixer_process(Mixer *m, Ring *r, float *out, uint32_t frames) {
@@ -430,8 +558,13 @@ static void notify_cb(const ma_device_notification *n) {
   else if (n->type == ma_device_notification_type_rerouted) out_line("{\"event\":\"rerouted\"}");
 }
 
+static void metro_off(void) {
+  g_mixer.metro.on = 0;
+  atomic_store(&g_metroOn, 0);
+}
+
 static void device_close(void) {
-  if (!g_devOpen) return;
+  if (!g_devOpen) { metro_off(); return; }
   atomic_store(&g_closing, 1);
   ma_device_uninit(&g_dev);
   g_devOpen = 0;
@@ -442,6 +575,7 @@ static void device_close(void) {
   g_mixer.master = g_mixer.masterTarget;
   g_mixer.masterRampLeft = 0;
   atomic_store(&g_liveVoices, 0);
+  metro_off();
 }
 
 typedef struct { ma_uint32 period, periods, rate; double ms; } BufferInfo;
@@ -523,6 +657,29 @@ static void cmd_choke(char *args) {
   if (!device_live()) return;
   Cmd c = { .type = CMD_CHOKE, .group = group, .fadeMs = ms };
   if (!ring_push(&g_ring, &c)) event_error("choke", "command queue full");
+}
+
+static void cmd_metro(char *args) {
+  float bpm, ga, gb;
+  int32_t beats, a, b;
+  if (!parse_float(next_tok(&args), &bpm) || !parse_int(next_tok(&args), &beats) || !parse_int(next_tok(&args), &a) ||
+      !parse_int(next_tok(&args), &b) || !parse_float(next_tok(&args), &ga) || !parse_float(next_tok(&args), &gb) ||
+      !no_more(&args) || bpm < 30.0f || bpm > 300.0f || beats < 1 || beats > 16 || a < 0 || a >= MAX_SAMPLES || b < 0 ||
+      b >= MAX_SAMPLES || ga < 0.0f || ga > MAX_GAIN || gb < 0.0f || gb > MAX_GAIN) {
+    event_error("metro", "usage: metro <bpm 30..300> <beatsPerBar 1..16> <accentSampleId> <beatSampleId> <accentGain 0..16> <beatGain 0..16>");
+    return;
+  }
+  if (!g_devOpen) { event_error("metro", "device not open"); return; }
+  if (!device_live()) return;
+  Cmd c = { .type = CMD_METRO, .bpm = bpm, .beats = beats, .sample = a, .sample2 = b, .gain = ga, .gain2 = gb };
+  if (!ring_push(&g_ring, &c)) event_error("metro", "command queue full");
+}
+
+static void cmd_metro_stop(char *args) {
+  if (!no_more(&args)) { event_error("metro-stop", "usage: metro-stop"); return; }
+  if (!g_devOpen) return;
+  Cmd c = { .type = CMD_METRO_STOP };
+  if (!ring_push(&g_ring, &c)) event_error("metro-stop", "command queue full");
 }
 
 static void cmd_master(char *args) {
@@ -764,10 +921,14 @@ static void cmd_stats(char *args) {
   if (!no_more(&args)) { reply_error("usage: stats"); return; }
   uint32_t queued = atomic_load(&g_ring.head) - atomic_load(&g_ring.tail);
   BufferInfo b = buffer_info();
-  char buf[512];
+  int metroOn = atomic_load(&g_metroOn);
+  uint64_t beatFrame = atomic_load(&g_metroBeatFrame), mixFrame = atomic_load(&g_mixFrame);
+  char buf[768];
   snprintf(buf, sizeof buf,
-           "{\"stats\":{\"open\":%s,\"running\":%s,\"callbacks\":%llu,\"frames\":%llu,\"queued\":%u,\"voices\":%u,"
+           "{\"stats\":{\"metroOn\":%s,\"metroBeats\":%llu,\"metroBarBeat\":%u,\"metroFramesSinceBeat\":%llu,\"open\":%s,\"running\":%s,\"callbacks\":%llu,\"frames\":%llu,\"queued\":%u,\"voices\":%u,"
            "\"hotErrors\":%llu,\"periodFrames\":%u,\"periods\":%u,\"sampleRate\":%u,\"bufferMs\":%.2f,\"loadedMB\":%.1f}}",
+           metroOn ? "true" : "false", (unsigned long long)atomic_load(&g_metroBeats), atomic_load(&g_metroBarBeat),
+           (unsigned long long)(metroOn && mixFrame > beatFrame ? mixFrame - beatFrame : 0),
            g_devOpen ? "true" : "false", audio_running() ? "true" : "false",
            (unsigned long long)atomic_load(&g_callbacks), (unsigned long long)atomic_load(&g_framesOut),
            queued, atomic_load(&g_liveVoices), (unsigned long long)g_hotErrors,
@@ -782,6 +943,8 @@ static int dispatch(char *line) {
   if (strcmp(cmd, "play") == 0) cmd_play(p);
   else if (strcmp(cmd, "choke") == 0) cmd_choke(p);
   else if (strcmp(cmd, "master") == 0) cmd_master(p);
+  else if (strcmp(cmd, "metro") == 0) cmd_metro(p);
+  else if (strcmp(cmd, "metro-stop") == 0) cmd_metro_stop(p);
   else if (strcmp(cmd, "ping") == 0) out_line("{\"pong\":true}");
   else if (strcmp(cmd, "stats") == 0) cmd_stats(p);
   else if (strcmp(cmd, "load") == 0) cmd_load(p);
@@ -879,6 +1042,153 @@ THREAD_FN(fake_audio_thread) {
     else if (r < 64) sleep_ms(0);
   }
   return 0;
+}
+
+static float gen_accent(uint32_t f, int ch) { (void)f; (void)ch; return 0.75f; }
+static float gen_beat(uint32_t f, int ch) { (void)f; (void)ch; return 0.5f; }
+static float gen_long(uint32_t f, int ch) { (void)f; (void)ch; return 0.1f; }
+static void st_metro(float bpm, int beats, int accent, int beat, float ga, float gb) {
+  st_push((Cmd){ .type = CMD_METRO, .bpm = bpm, .beats = beats, .sample = accent, .sample2 = beat, .gain = ga, .gain2 = gb });
+}
+static void st_metro_stop(void) { st_push((Cmd){ .type = CMD_METRO_STOP }); }
+
+typedef struct { uint64_t frame; float value; } Hit;
+
+// Renders `total` frames in 128-frame blocks; records the frame and left value of every non-zero output frame.
+static int st_hits(uint64_t total, Hit *hits, int cap) {
+  static float buf[128 * CHANNELS];
+  int n = 0;
+  for (uint64_t done = 0; done < total; done += 128) {
+    uint32_t len = total - done < 128 ? (uint32_t)(total - done) : 128;
+    uint64_t base = g_mixer.frame;
+    mixer_process(&g_mixer, &g_ring, buf, len);
+    for (uint32_t f = 0; f < len; f++)
+      if (buf[2 * f] != 0.0f) { if (n < cap) hits[n] = (Hit){ base + f, buf[2 * f] }; n++; }
+  }
+  return n;
+}
+
+static void selftest_metro(void) {
+  static Hit hits[4096];
+  st_publish(10, 1, 1, gen_accent);
+  st_publish(11, 1, 1, gen_beat);
+  st_publish(12, 12000, 1, gen_long);
+
+  st_reset();
+  st_metro(97.0f, 4, 10, 11, 1.0f, 1.0f);
+  const uint64_t tenMin = (uint64_t)ENGINE_RATE * 600;
+  int n = st_hits(tenMin, hits, 4096);
+  const double fpb97 = ENGINE_RATE * 60.0 / 97.0;
+  int expected = 0;
+  while ((uint64_t)llround(expected * fpb97) < tenMin) expected++;
+  int exact = n == expected, accents = 1;
+  for (int k = 0; k < n && k < 4096; k++) {
+    if (hits[k].frame != (uint64_t)llround(k * fpb97)) exact = 0;
+    if (hits[k].value != (k % 4 == 0 ? 0.75f : 0.5f)) accents = 0;
+  }
+  printf("    97 BPM for 10 minutes: %d clicks (expected %d)\n", n, expected);
+  check(exact, "metronome: 10 minutes at 97 BPM, every click on its exact frame, no drift");
+  check(accents, "metronome: beat 1 of each 4/4 bar plays the accent sample, the others the beat sample");
+  check(atomic_load(&g_metroOn) && atomic_load(&g_metroBeats) == (uint64_t)expected, "metronome: stats count every beat while on");
+
+  st_reset();
+  st_metro(120.0f, 4, 10, 11, 1.0f, 1.0f);
+  n = st_hits(60000, hits, 4096);
+  st_metro(180.0f, 4, 10, 11, 1.0f, 1.0f);
+  n += st_hits(60000, hits + n, 4096 - n);
+  check(n == 6 && hits[3].frame == 72000 && hits[4].frame == 88000 && hits[5].frame == 104000 && hits[4].value == 0.75f,
+        "metronome: a tempo change keeps the beat that is due (72000) and applies from the next (88000)");
+
+  st_reset();
+  st_metro(120.0f, 4, 10, 11, 1.0f, 1.0f);
+  n = st_hits(60000, hits, 4096);
+  st_metro(120.0f, 3, 11, 10, 1.0f, 1.0f);
+  n += st_hits(100000, hits + n, 4096 - n);
+  check(n == 7 && hits[3].value == 0.5f && hits[4].value == 0.75f && hits[6].value == 0.5f,
+        "metronome: changing beats per bar restarts the bar at the next beat, with the new samples");
+
+  st_reset();
+  st_publish(13, ENGINE_RATE * 2, 2, gen_dc);
+  g_mixer.master = g_mixer.masterTarget = 0.0f;
+  st_play(13, 1.0f, -1, 1);
+  st_metro(120.0f, 4, 11, 11, 1.0f, 1.0f);
+  n = st_hits(60000, hits, 4096);
+  check(n == 3 && hits[1].frame == 24000 && hits[1].value == 0.5f, "metronome: master volume 0 silences the drums but not the click");
+
+  st_reset();
+  st_play(13, 1.0f, -1, 1);
+  st_metro(300.0f, 4, 12, 12, 1.0f, 1.0f);
+  static float buf[ENGINE_RATE * CHANNELS];
+  mixer_process(&g_mixer, &g_ring, buf, 11000);
+  check(approx(buf[2 * 10000], 0.5f + 0.1f + 0.1f, 1e-6f) && approx(buf[2 * 9000], 0.6f, 1e-6f),
+        "metronome: at 300 BPM a click still sounding overlaps the next in full");
+  check(st_active(1) == 1, "metronome: clicks do not steal the drum voice");
+
+  st_reset();
+  st_metro(120.0f, 4, 10, 11, 1.0f, 1.0f);
+  st_hits(30000, hits, 4096);
+  st_metro_stop();
+  n = st_hits(ENGINE_RATE * 2, hits, 4096);
+  check(n == 0 && !atomic_load(&g_metroOn), "metronome: no click after metro-stop");
+
+  st_reset();
+  uint32_t head = atomic_load(&g_ring.head);
+  printf("    (the next 4 lines are the engine's own error events)\n");
+  char bad1[] = "20 4 10 11 1 1", bad2[] = "120 0 10 11 1 1", bad3[] = "120 4 10 11 17 1", ok[] = "120 4 10 11 1 1";
+  g_devOpen = 1;
+  cmd_metro(bad1);
+  cmd_metro(bad2);
+  cmd_metro(bad3);
+  g_devOpen = 0;
+  cmd_metro(ok);
+  check(atomic_load(&g_ring.head) == head, "metronome: bad tempo, beats or gain, or no open device, queue nothing");
+
+  st_reset();
+  st_metro(120.0f, 4, 10, 11, 1.0f, 1.0f);
+  st_hits(128, hits, 4096);
+  device_close();
+  n = st_hits(ENGINE_RATE, hits, 4096);
+  check(n == 0 && !atomic_load(&g_metroOn), "metronome: closing the device turns it off");
+}
+
+static void metro_after_gen_check(void) {
+  after_gen_check();
+  for (int i = 0; i < CLICK_VOICES; i++)
+    if (g_mixer.clicks[i].active && g_mixer.clicks[i].data[0] == POISON) atomic_fetch_add(&g_violations, 1);
+}
+
+static void selftest_metro_race(void) {
+  st_reset();
+  g_sampleFree = quarantine_free;
+  g_testAfterGenCheck = metro_after_gen_check;
+  g_devOpen = 1;
+  atomic_store(&g_fakeStop, 0);
+  atomic_store(&g_violations, 0);
+  st_publish(20, 4800, 1, gen_tiny);
+  st_publish(21, 4800, 1, gen_tiny);
+  st_metro(300.0f, 4, 20, 21, 1.0f, 1.0f);
+  Thread th;
+  if (!thread_start(&th, fake_audio_thread)) { check(0, "metronome race: start a thread"); return; }
+  int ok = 1;
+  for (int it = 0; it < 500 && ok; it++) {
+    int cb = atomic_load(&g_fakeCallbacks);
+    while (atomic_load(&g_fakeCallbacks) < cb + 3) sleep_ms(0);
+    if (unload_all() != 2) ok = 0;
+    if (!st_publish(20, 4800, 1, gen_tiny) || !st_publish(21, 4800, 1, gen_tiny)) ok = 0;
+  }
+  uint64_t beats = atomic_load(&g_metroBeats);
+  atomic_store(&g_fakeStop, 1);
+  thread_join(th);
+  g_devOpen = 0;
+  g_testAfterGenCheck = NULL;
+  g_sampleFree = sample_free_default;
+  unload_all();
+  for (int i = 0; i < g_quarantined; i++) free(g_quarantine[i]);
+  g_quarantined = 0;
+  printf("    metronome race: %llu beats, %d violations\n", (unsigned long long)beats, atomic_load(&g_violations));
+  check(ok && atomic_load(&g_violations) == 0, "metronome: unload-all while clicking never reads a freed buffer");
+  check(beats > 2 && atomic_load(&g_metroOn), "metronome: beats keep counting through unload-all");
+  st_reset();
 }
 
 static int selftest(void) {
@@ -1111,6 +1421,9 @@ static int selftest(void) {
   check(st_active(-1) == 0, "play of an unpublished sample is ignored");
 
   unload_all();
+  selftest_metro();
+  unload_all();
+  selftest_metro_race();
 
   if (g_failures) {
     printf("selftest FAILED: %d of %d checks failed\n", g_failures, g_checks);
