@@ -168,14 +168,19 @@ export class EngineController {
   }
 
   async setOutputDevice(deviceId: string | null): Promise<void> {
+    // The native engine reopens its device, which stops its metronome; Web Audio keeps its context and clock.
+    const reopens = this.mode !== 'standard';
+    if (reopens) this.notify(this.busyCbs);
     try {
       await this.current.setOutputDevice(deviceId);
       this.deps.ui()?.setError(null);
+      if (reopens) this.notify(this.readyCbs);
     } catch (error) {
       if (error instanceof NativeEngineError && this.mode !== 'standard') {
         this.onNativeFailure(error.failure, error.message, error.device ?? null);
       } else {
         this.deps.ui()?.setError(t('Could not switch to that output device; using the system default.'));
+        if (reopens) this.notify(this.readyCbs);
       }
     }
     this.deps.resetLatency();

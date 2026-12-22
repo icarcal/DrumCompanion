@@ -377,6 +377,22 @@ describe('EngineController', () => {
       expect(log).toEqual(['busy:low', 'ready:ultra']);
     });
 
+    it('an output change in a native mode says busy, then ready, because reopening the device stops the click', async () => {
+      const t = setup();
+      await t.controller.switchEngine('low');
+      const log = hooks(t);
+      await t.controller.setOutputDevice('Headphones');
+      expect(log).toEqual(['busy:low', 'ready:low']);
+    });
+
+    it('an output change in Standard keeps the click running, so it says nothing', async () => {
+      const t = setup();
+      await t.controller.switchEngine('standard');
+      const log = hooks(t);
+      await t.controller.setOutputDevice('headphones-id');
+      expect(log).toEqual([]);
+    });
+
     it('a kit change says busy, then ready after the new kit is in', async () => {
       const t = setup();
       await t.controller.switchEngine('low');
