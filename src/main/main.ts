@@ -45,6 +45,9 @@ const createWindow = (): void => {
       preload: MAIN_WINDOW_PRELOAD_WEBPACK_ENTRY,
       contextIsolation: true,
       nodeIntegration: false,
+      // Keep timers at full rate when the window is hidden or minimised: the Standard-mode metronome schedules its
+      // clicks from a 25 ms timer, which Chromium would otherwise slow to once a second.
+      backgroundThrottling: false,
     },
   });
 
