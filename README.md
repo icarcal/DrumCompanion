@@ -28,6 +28,7 @@ DrumCompanion turns an electronic drum kit into a practice rig: hit a pad and yo
 - Timeline of your last 8 seconds: a ring on the floor around the kit, a strip below it, or off (**Settings → Timeline**)
 - Your own kit: colours, finishes, heads, hardware, lights and layout, with looks you can save and share
 - Three audio modes, down to about 12 ms from pad to sound (**Settings → Sound**)
+- Metronome with tap tempo, 2/4 to 7/8, and a choice of click, woodblock, cowbell, beep or your kit's own hi-hat
 - Tap-each-pad setup that learns your kit's notes, rim/edge zones and hi-hat pedal
 - Hi-hat pedal opens and closes the hi-hat (sound and 3D view)
 - Kit picker with master and per-piece volume
@@ -147,6 +148,7 @@ To share a kit with everyone, add its download to `scripts/kits.json` and its ma
 - Turn your drum module's own volume down and listen through the computer's headphones or speakers, so you only hear the sampled kit.
 - Pick a kit and set the volume at the bottom left. Volume per piece is in Settings → Sound.
 - Use Learn in the Advanced mapping table to fine-tune single notes.
+- Metronome: the bar at the top. Press ▶ or **M** to start and stop it. Set the tempo with − and +, by typing it, or by pressing **Tap** in time four times or more. Pick the click sound, the beats per bar and the click volume next to the lights (behind ⚙ in a narrow window). The first beat of each bar stands out (higher, or louder for the kit hi-hat). The click keeps going when you change kit or audio mode, and in Low latency and Ultra low it plays inside the native engine, on the exact sample.
 - Keyboard fallback:
   - A: Kick
   - S: Snare
@@ -156,6 +158,7 @@ To share a kit with everyone, add its download to `scripts/kits.json` and its ma
   - L: Low tom
   - Space: Crash
   - R: Ride
+  - M: Start or stop the metronome
 
 ## Languages
 
@@ -176,8 +179,9 @@ The English text is the lookup key, so new text in the code needs an entry in ev
 - `npm run build:engine` - Build the native low-latency audio engine (Windows needs `tools/zig`, a Mac needs the Xcode command line tools) and run its self-test
 - `npm run package` - Package the app
 - `npm run make` - Build the Windows installer and portable zip, or the Mac zip, into `out/make/` (run it on the system you build for; needs `npm run fetch-kits` first)
-- `node scripts/smoke-test.mjs <app executable>` - Start a packaged app and check its window, kits and native engine
+- `node scripts/smoke-test.mjs <app executable>` - Start a packaged app and check its window, kits, native engine and metronome
 - `python scripts/make-icon.py` - Redraw the app icon in `assets/` (needs Pillow)
+- `node scripts/make-clicks.mjs` - Redraw the metronome click sounds in `assets/clicks/`
 
 ## Releasing
 
