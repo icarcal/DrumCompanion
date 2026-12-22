@@ -85,7 +85,13 @@ export async function handleKitRequest(
   url: string,
   fetchFile: (fileUrl: string) => Promise<Response>
 ): Promise<Response> {
-  const resolved = resolveKitPath(kitsRoots, url);
+  return serveFile(resolveKitPath(kitsRoots, url), fetchFile);
+}
+
+export async function serveFile(
+  resolved: string | null,
+  fetchFile: (fileUrl: string) => Promise<Response>
+): Promise<Response> {
   if (!resolved) return notFound();
   try {
     const res = await fetchFile(pathToFileURL(resolved).toString());

@@ -1,4 +1,5 @@
 import type { IpcMain, WebContents } from 'electron';
+import { resolveClickPath } from './click-sounds';
 import { resolveKitPath } from './kit-protocol';
 import { NativeAudioError, NativeAudioSidecar } from './native-audio';
 import { messageOf } from '../shared/errors';
@@ -17,6 +18,7 @@ export function registerNativeAudioIpc(
   ipcMain: IpcMain,
   sidecar: NativeAudioSidecar,
   getKitsRoots: () => string[],
+  getClicksRoot: () => string,
   getTarget: () => WebContents | null,
 ): void {
   sidecar.onEvent((event) => {
@@ -31,8 +33,9 @@ export function registerNativeAudioIpc(
   );
   ipcMain.handle(IPC.native.load, (_e, sampleId: number, url: unknown) =>
     wrap(() => {
-      const file = typeof url === 'string' ? resolveKitPath(getKitsRoots(), url) : null;
-      if (!file) return Promise.reject(new NativeAudioError('failed', 'load: sample is outside the kits folder'));
+      const file =
+        typeof url === 'string' ? resolveKitPath(getKitsRoots(), url) ?? resolveClickPath(getClicksRoot(), url) : null;
+      if (!file) return Promise.reject(new NativeAudioError('failed', 'load: sample is outside the kits and clicks folders'));
       return sidecar.load(sampleId, file);
     }),
   );
