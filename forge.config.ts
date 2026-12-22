@@ -92,7 +92,7 @@ const config: ForgeConfig = {
       devContentSecurityPolicy: [
         "default-src 'self' 'unsafe-inline' data:",
         "script-src 'self' 'unsafe-eval' 'unsafe-inline' data:",
-        "connect-src 'self' kit:",
+        "connect-src 'self' kit: click:",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' data: https://fonts.gstatic.com",
       ].join('; '),

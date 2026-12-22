@@ -1,7 +1,8 @@
 import * as path from 'path';
 import { serveFile } from './kit-protocol';
 
-const CLICK_URL = /^click:\/\/([a-z]+(?:-[a-z]+)*\.wav)$/;
+// Chromium adds one trailing slash to a click://name.wav URL fetched from the page.
+const CLICK_URL = /^click:\/\/([a-z]+(?:-[a-z]+)*\.wav)\/?$/;
 
 export function clicksRootFor(isPackaged: boolean, devRoot: string, resourcesPath: string): string {
   return isPackaged ? path.join(resourcesPath, 'clicks') : path.join(devRoot, 'assets', 'clicks');

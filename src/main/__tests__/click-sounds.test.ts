@@ -10,6 +10,11 @@ describe('resolveClickPath', () => {
     expect(resolveClickPath(root, 'click://beep-accent.wav')).toBe(path.join(root, 'beep-accent.wav'));
   });
 
+  it('accepts the trailing slash Chromium adds when the page fetches a click sound', () => {
+    expect(resolveClickPath(root, 'click://woodblock.wav/')).toBe(path.join(root, 'woodblock.wav'));
+    expect(resolveClickPath(root, 'click://woodblock.wav//')).toBeNull();
+  });
+
   it('refuses anything but a plain lowercase .wav name', () => {
     for (const url of [
       'click://../x.wav',
@@ -18,7 +23,7 @@ describe('resolveClickPath', () => {
       'click://Wood.wav',
       'click://x.mp3',
       'click://.wav',
-      'click://woodblock.wav/',
+      'click://woodblock.wav/x',
       'kit://a/b.wav',
       'C:/clicks-root/woodblock.wav',
     ]) {
