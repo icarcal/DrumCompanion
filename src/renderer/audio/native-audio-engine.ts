@@ -351,7 +351,17 @@ export class NativeAudioEngine implements AudioEngine {
     const s = await this.bridge.stats().catch(() => null);
     if (!s || s.metroOn !== true) return null;
     const rate = typeof s.sampleRate === 'number' && s.sampleRate > 0 ? s.sampleRate : 48000;
-    return { barBeat: Number(s.metroBarBeat ?? 0), msSinceBeat: (Number(s.metroFramesSinceBeat ?? 0) / rate) * 1000 };
+    // As heard: the click leaves the speakers one output delay after the engine counts it.
+    let barBeat = Number(s.metroBarBeat ?? 0);
+    let msSinceBeat = (Number(s.metroFramesSinceBeat ?? 0) / rate) * 1000 - (this.outputLatencyMs() ?? 0);
+    const plan = this.metroPlan;
+    if (plan) {
+      while (msSinceBeat < 0) {
+        msSinceBeat += 60000 / plan.bpm;
+        barBeat = (barBeat - 1 + plan.beatsPerBar) % plan.beatsPerBar;
+      }
+    }
+    return { barBeat, msSinceBeat };
   }
 
   play(hit: PadHit, velocity: number): void {

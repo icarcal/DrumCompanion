@@ -510,10 +510,19 @@ describe('NativeAudioEngine metronome', () => {
 
   it('maps the engine beat position to the bar beat and the time since it', async () => {
     const { engine, bridge } = await setup();
+    engine.startMetronome(PLAN);
     bridge.stats.mockResolvedValueOnce({ ...OPENED, metroOn: true, metroBarBeat: 3, metroFramesSinceBeat: 2400 } as never);
-    await expect(engine.metronomePosition()).resolves.toEqual({ barBeat: 3, msSinceBeat: 50 });
+    await expect(engine.metronomePosition()).resolves.toEqual({ barBeat: 3, msSinceBeat: 27 });
     bridge.stats.mockResolvedValueOnce({ ...OPENED, metroOn: false } as never);
     await expect(engine.metronomePosition()).resolves.toBeNull();
+  });
+  it('the position subtracts the output delay, stepping back a beat when needed', async () => {
+    const { engine, bridge } = await setup();
+    engine.startMetronome(PLAN);
+    bridge.stats.mockResolvedValueOnce({ ...OPENED, metroOn: true, metroBarBeat: 1, metroFramesSinceBeat: 960 } as never);
+    await expect(engine.metronomePosition()).resolves.toEqual({ barBeat: 0, msSinceBeat: 497 });
+    bridge.stats.mockResolvedValueOnce({ ...OPENED, metroOn: true, metroBarBeat: 0, metroFramesSinceBeat: 0 } as never);
+    await expect(engine.metronomePosition()).resolves.toEqual({ barBeat: 3, msSinceBeat: 477 });
   });
 });
 
