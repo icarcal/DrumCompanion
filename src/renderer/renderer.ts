@@ -209,6 +209,7 @@ engines.onAudioBusy(() => {
 	session?.audioBusy();
 	metronome?.audioBusy();
 });
+engines.onOutputChange(() => session?.audioBusy());
 engines.onAudioReady(() => metronome?.audioReady());
 engines.onAudioFailed(() => metronome?.audioFailed());
 

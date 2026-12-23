@@ -393,6 +393,18 @@ describe('EngineController', () => {
       expect(log).toEqual([]);
     });
 
+    it('every output change says the output changed, in every mode, because the delay to the ears changes', async () => {
+      const t = setup();
+      const changed = jest.fn();
+      t.controller.onOutputChange(changed);
+      await t.controller.switchEngine('standard');
+      await t.controller.setOutputDevice('headphones-id');
+      expect(changed).toHaveBeenCalledTimes(1);
+      await t.controller.switchEngine('low');
+      await t.controller.setOutputDevice('Headphones');
+      expect(changed).toHaveBeenCalledTimes(2);
+    });
+
     it('a kit change says busy, then ready after the new kit is in', async () => {
       const t = setup();
       await t.controller.switchEngine('low');

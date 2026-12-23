@@ -26,4 +26,14 @@ describe('BeatAnchor', () => {
   it('is null before any poll', () => {
     expect(new BeatAnchor(1000, 500).beatTime(3)).toBeNull();
   });
+
+  it('uses the beat in the bar, so a long output delay at a fast tempo does not shift the count', () => {
+    // 160 BPM (375 ms beats), the first click heard 230 ms after the start: 200 ms of output delay.
+    const a = new BeatAnchor(1000, 375);
+    a.add(1300, 1300, { barBeat: 0, msSinceBeat: 70 });
+    expect(a.beatTime(0)).toBe(1230);
+    const b = new BeatAnchor(1000, 375);
+    b.add(2100, 2100, { barBeat: 2, msSinceBeat: 120 });
+    expect(b.beatTime(0)).toBe(1230);
+  });
 });

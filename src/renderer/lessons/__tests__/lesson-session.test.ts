@@ -2,6 +2,9 @@ import type { DrumPieceId } from '../../drums/drum-types';
 import { DEFAULT_PROGRESS, LessonProgress, stepsOf } from '../lesson-progress';
 import { LessonMetronome, LessonSession, LessonView, LessonViewState } from '../lesson-session';
 import { rudimentById } from '../rudiments';
+import type { AudioEngine } from '../../audio/audio-engine';
+import { MetronomeController } from '../../metronome/metronome-controller';
+import { DEFAULT_METRONOME } from '../../metronome/metronome-settings';
 
 const LEAD = 30;
 
@@ -175,8 +178,9 @@ describe('LessonSession', () => {
     t.fireStart(60);
     await jest.advanceTimersByTimeAsync(200);
     jest.advanceTimersByTime(5800);
+    const stops = t.metronome.stop.mock.calls.length;
     t.session.toggle();
-    expect(t.metronome.stop).toHaveBeenCalledTimes(1);
+    expect(t.metronome.stop).toHaveBeenCalledTimes(stops + 1);
     expect(t.last()).toMatchObject({ phase: 'ready', grade: null });
     jest.advanceTimersByTime(40000);
     expect(t.states.some((s) => s.phase === 'done')).toBe(false);
@@ -238,5 +242,33 @@ describe('LessonSession', () => {
     t.session.hit('snare', 90, Date.now(), false);
     t.session.toggle();
     expect(t.metronome.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('a try starts even when the metronome was already playing before the lesson opened', () => {
+    const engine = { startMetronome: jest.fn(), stopMetronome: jest.fn(), metronomePosition: jest.fn(async () => null), hasKitHihat: () => true };
+    const metronome = new MetronomeController({
+      engine: () => engine as unknown as AudioEngine,
+      view: { setRunning: jest.fn(), showBeat: jest.fn(), setSettings: jest.fn(), setKitHihatMissing: jest.fn(), setLocked: jest.fn() },
+      save: () => {},
+      initial: DEFAULT_METRONOME,
+      now: () => Date.now(),
+    });
+    metronome.audioReady();
+    metronome.start();
+    const states: LessonViewState[] = [];
+    const session = new LessonSession({
+      metronome,
+      view: { show: (s) => void states.push(s), hide: () => {}, highlight: () => {} },
+      position: () => engine.metronomePosition(),
+      progress: () => DEFAULT_PROGRESS,
+      saveProgress: () => {},
+      now: () => Date.now(),
+    });
+    session.open('single-stroke', 0);
+    engine.metronomePosition.mockClear();
+    session.toggle();
+    expect(metronome.running).toBe(true);
+    expect(engine.startMetronome).toHaveBeenLastCalledWith(expect.objectContaining({ bpm: 60, beatsPerBar: 4 }));
+    expect(engine.metronomePosition).toHaveBeenCalled();
   });
 });

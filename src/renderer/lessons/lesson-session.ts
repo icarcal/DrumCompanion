@@ -86,6 +86,8 @@ export class LessonSession {
     if (!rudiment) return;
     const wasOpen = this.isOpen;
     this.endTry();
+    // A lesson always starts from a stopped metronome, so a try's start is the metronome's real start.
+    this.deps.metronome.stop();
     this.cur = { rudiment, step: Math.max(0, Math.min(5, step)) };
     this.phase = 'ready';
     this.grade = null;
