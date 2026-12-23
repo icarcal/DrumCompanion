@@ -136,4 +136,14 @@ describe('metronomeKey', () => {
     expect(metronomeKey(key('m', document.createElement('button')))).toBe(false);
     expect(metronomeKey(key('m', document.body, true))).toBe(false);
   });
+
+  it('locked disables tempo, tap and meter only', () => {
+    const { bar, q } = setup();
+    const parts = (names: string[]) => names.map((n) => q<HTMLInputElement>(`[data-part="${n}"]`).disabled);
+    bar.setLocked(true);
+    expect(parts(['bpm', 'slower', 'faster', 'tap', 'meter'])).toEqual([true, true, true, true, true]);
+    expect(parts(['toggle', 'sound', 'volume'])).toEqual([false, false, false]);
+    bar.setLocked(false);
+    expect(parts(['bpm', 'slower', 'faster', 'tap', 'meter'])).toEqual([false, false, false, false, false]);
+  });
 });

@@ -17,6 +17,7 @@ function setup(initial: MetronomeSettings = DEFAULT_METRONOME) {
     showBeat: jest.fn(),
     setSettings: jest.fn(),
     setKitHihatMissing: jest.fn(),
+    setLocked: jest.fn(),
   };
   const saved: MetronomeSettings[] = [];
   const metronome = new MetronomeController({
@@ -152,7 +153,7 @@ describe('MetronomeController', () => {
 
 describe('keepingTime', () => {
   it('asks to keep time while the metronome runs, and passes everything on to the view', () => {
-    const view = { setRunning: jest.fn(), showBeat: jest.fn(), setSettings: jest.fn(), setKitHihatMissing: jest.fn() };
+    const view = { setRunning: jest.fn(), showBeat: jest.fn(), setSettings: jest.fn(), setKitHihatMissing: jest.fn(), setLocked: jest.fn() };
     const keepTime = jest.fn();
     const wrapped = keepingTime(view, keepTime);
     wrapped.setRunning(true);
@@ -164,5 +165,79 @@ describe('keepingTime', () => {
     expect(view.showBeat).toHaveBeenCalledWith(2);
     wrapped.setKitHihatMissing(true);
     expect(view.setKitHihatMissing).toHaveBeenCalledWith(true);
+    wrapped.setLocked(true);
+    expect(view.setLocked).toHaveBeenCalledWith(true);
+  });
+});
+
+describe('MetronomeController for lessons', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('lock plays the lesson tempo and shows it', () => {
+    const t = setup({ bpm: 120, meter: '6/8', sound: 'cowbell', volume: 0.5 });
+    t.metronome.audioReady();
+    t.metronome.lock({ bpm: 90, meter: '4/4' });
+    expect(t.view.setLocked).toHaveBeenLastCalledWith(true);
+    expect(t.view.setSettings).toHaveBeenLastCalledWith({ bpm: 90, meter: '4/4', sound: 'cowbell', volume: 0.5 });
+    t.metronome.start();
+    expect(t.engine.startMetronome).toHaveBeenLastCalledWith({ bpm: 90, beatsPerBar: 4, sound: 'cowbell', volume: 0.5 });
+    expect(t.metronome.running).toBe(true);
+    t.metronome.stop();
+    expect(t.metronome.running).toBe(false);
+    expect(t.engine.stopMetronome).toHaveBeenCalledTimes(1);
+  });
+
+  it('while locked, tempo and meter changes are ignored but the sound changes and is saved', () => {
+    const t = setup();
+    t.metronome.audioReady();
+    t.metronome.lock({ bpm: 90, meter: '4/4' });
+    t.metronome.start();
+    t.metronome.update({ bpm: 200, meter: '3/4', sound: 'beep' });
+    expect(t.engine.startMetronome).toHaveBeenLastCalledWith({ bpm: 90, beatsPerBar: 4, sound: 'beep', volume: DEFAULT_METRONOME.volume });
+    expect(t.view.setSettings).toHaveBeenLastCalledWith({ bpm: 90, meter: '4/4', sound: 'beep', volume: DEFAULT_METRONOME.volume });
+    expect(t.saved[t.saved.length - 1]).toEqual({ ...DEFAULT_METRONOME, sound: 'beep' });
+  });
+
+  it("unlock brings back the user's own tempo and meter, and the lock is never saved", () => {
+    const t = setup({ bpm: 132, meter: '3/4', sound: 'click', volume: 0.7 });
+    t.metronome.lock({ bpm: 90, meter: '4/4' });
+    t.metronome.update({ volume: 0.2 });
+    t.metronome.lock(null);
+    expect(t.view.setLocked).toHaveBeenLastCalledWith(false);
+    expect(t.view.setSettings).toHaveBeenLastCalledWith({ bpm: 132, meter: '3/4', sound: 'click', volume: 0.2 });
+    expect(t.metronome.settings).toEqual({ bpm: 132, meter: '3/4', sound: 'click', volume: 0.2 });
+    for (const s of t.saved) expect(s.bpm).toBe(132);
+  });
+
+  it('onStart fires with the time the engine started, not when start was asked for, if the audio was busy', () => {
+    const t = setup();
+    const starts: number[] = [];
+    t.metronome.onStart((at) => starts.push(at));
+    jest.setSystemTime(1000);
+    t.metronome.start();
+    expect(starts).toEqual([]);
+    jest.setSystemTime(5000);
+    t.metronome.audioReady();
+    expect(starts).toEqual([5000]);
+  });
+
+  it('onHalt fires on audioBusy and stop while running, and can be removed', () => {
+    const t = setup();
+    let halts = 0;
+    const off = t.metronome.onHalt(() => halts++);
+    t.metronome.audioReady();
+    t.metronome.stop();
+    expect(halts).toBe(0);
+    t.metronome.start();
+    t.metronome.audioBusy();
+    expect(halts).toBe(1);
+    t.metronome.audioReady();
+    t.metronome.stop();
+    expect(halts).toBe(2);
+    off();
+    t.metronome.start();
+    t.metronome.stop();
+    expect(halts).toBe(2);
   });
 });
