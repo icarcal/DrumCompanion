@@ -17,9 +17,9 @@
 
 DrumCompanion turns an electronic drum kit into a practice rig: hit a pad and you hear a sampled drum through your computer and see it on screen. Built with Electron, Web MIDI, Web Audio and three.js, and tested with a Yamaha DTX432K.
 
-| Follow your hits on a strip | Make the kit your own |
-| --- | --- |
-| ![The strip timeline under the kit, one line per drum](docs/images/strip.jpg) | ![The Customize panel with the Blue Sparkle look](docs/images/customize.jpg) |
+| Follow your hits on a strip | Practise the rudiments | Make the kit your own |
+| --- | --- | --- |
+| ![The strip timeline under the kit, one line per drum](docs/images/strip.jpg) | ![A single paradiddle lesson: the notes of the bar turn green as they are played on time](docs/images/lesson.jpg) | ![The Customize panel with the Blue Sparkle look](docs/images/customize.jpg) |
 
 ## Features
 
@@ -29,6 +29,7 @@ DrumCompanion turns an electronic drum kit into a practice rig: hit a pad and yo
 - Your own kit: colours, finishes, heads, hardware, lights and layout, with looks you can save and share
 - Three audio modes, down to about 12 ms from pad to sound (**Settings → Sound**)
 - Metronome with tap tempo, 2/4 to 7/8, and a choice of click, woodblock, cowbell, beep or your kit's own hi-hat
+- Rudiment lessons from beginner to expert: 12 rudiments (rolls, paradiddles, flams and drags) in six tempo steps each, graded on timing, accents, grace notes and, if you like, hands
 - Tap-each-pad setup that learns your kit's notes, rim/edge zones and hi-hat pedal
 - Hi-hat pedal opens and closes the hi-hat (sound and 3D view)
 - Kit picker with master and per-piece volume
@@ -149,6 +150,7 @@ To share a kit with everyone, add its download to `scripts/kits.json` and its ma
 - Pick a kit and set the volume at the bottom left. Volume per piece is in Settings → Sound.
 - Use Learn in the Advanced mapping table to fine-tune single notes.
 - Metronome: the bar at the top. Press ▶ or **M** to start and stop it. Set the tempo with − and +, by typing it, or by pressing **Tap** in time four times or more. Pick the click sound, the beats per bar and the click volume next to the lights (behind ⚙ in a narrow window). The first beat of each bar stands out (higher, or louder for the kit hi-hat). The click keeps going when you change kit or audio mode, and in Low latency and Ultra low it plays inside the native engine, on the exact sample.
+- Lessons: press **Lessons** next to the metronome and pick a rudiment (it opens at the first step you haven't passed) or one of its six steps. The note lane takes the timeline's place, the metronome is set to the step's tempo in 4/4, and the pad to hit next glows. Press **Start** or **M**: one bar of count-in, then 8 bars graded against the click as you hear it. 90% of notes on time, with the accents louder than the other notes, passes the step. Play on the snare; tick **Check my hands** to play the left hand on another pad and have the sticking checked too. On the computer keyboard (S is the snare) the accents can't be checked, so they are skipped. Your passed steps and best scores are saved.
 - Keyboard fallback:
   - A: Kick
   - S: Snare
@@ -158,7 +160,7 @@ To share a kit with everyone, add its download to `scripts/kits.json` and its ma
   - L: Low tom
   - Space: Crash
   - R: Ride
-  - M: Start or stop the metronome
+  - M: Start or stop the metronome (in a lesson: start or stop a try)
 
 ## Languages
 
