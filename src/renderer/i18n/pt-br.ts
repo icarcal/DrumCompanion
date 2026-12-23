@@ -271,6 +271,22 @@ export const ptBR = {
   'Click volume': 'Volume do clique',
   'More metronome settings': 'Mais opções do metrônomo',
   'This kit has no closed hi-hat, so Kit hi-hat plays Click.': 'Este kit não tem chimbal fechado, então Chimbal do kit toca Clique.',
+  'Single stroke roll': 'Toques simples',
+  'Double stroke roll': 'Toques duplos',
+  'Five stroke roll': 'Rulo de cinco toques',
+  'Single paradiddle': 'Paradiddle simples',
+  'Double paradiddle': 'Paradiddle duplo',
+  'Triple paradiddle': 'Paradiddle triplo',
+  Flam: 'Flam',
+  'Flam tap': 'Flam tap',
+  'Flam accent': 'Flam accent',
+  Flamadiddle: 'Flamadiddle',
+  Drag: 'Drag',
+  'Single ratamacue': 'Ratamacue simples',
+  Rolls: 'Rulos',
+  Diddles: 'Diddles',
+  Flams: 'Flams',
+  Drags: 'Drags',
 };
 
 export type Message = keyof typeof ptBR;
