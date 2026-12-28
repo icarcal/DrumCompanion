@@ -6,6 +6,7 @@ import './styles/main.css';
 import './styles/settings.css';
 import './styles/mapping-profiles.css';
 import './styles/kit-customizer.css';
+import './styles/lessons.css';
 
 import { MIDIManager } from './midi/midi-manager';
 import { WebAudioEngine } from './audio/audio-engine';
@@ -52,6 +53,10 @@ import { MetronomeBar, metronomeKey } from './ui/metronome-bar';
 import { MetronomeController, keepingTime } from './metronome/metronome-controller';
 import { MetronomeSettings, parseMetronomeSettings } from './metronome/metronome-settings';
 import { TapTempo } from './metronome/tap-tempo';
+import { LessonSession } from './lessons/lesson-session';
+import { LessonProgress, parseLessonProgress } from './lessons/lesson-progress';
+import { LessonLane } from './ui/lesson-lane';
+import { LessonsList } from './ui/lessons-list';
 
 translatePage(document);
 
@@ -76,11 +81,12 @@ const statusNote = document.getElementById('device-name');
 const quickSound = document.getElementById('quick-sound');
 const actions = document.getElementById('actions');
 const stripHost = document.getElementById('strip');
+const laneHost = document.getElementById('lesson-lane');
 const settingsRoot = document.getElementById('settings-root');
 const kitFrame = kitContainer?.parentElement;
 const toolbar = document.getElementById('toolbar');
 
-if (!app || !kitContainer || !kitFrame || !deviceOverlay || !statusPill || !statusNote || !settingsRoot || !toolbar || !quickSound || !actions || !stripHost) {
+if (!app || !kitContainer || !kitFrame || !deviceOverlay || !statusPill || !statusNote || !settingsRoot || !toolbar || !quickSound || !actions || !stripHost || !laneHost) {
 	throw new Error('Missing required DOM elements for DrumCompanion.');
 }
 
@@ -144,7 +150,14 @@ const pieceLabel = (hit: PadHit): string => {
 	return hit.zone === 'head' ? name : `${name} ${t(hit.zone)}`;
 };
 
+let timelineMode: TimelineMode = 'ring';
+let session: LessonSession | null = null;
+let lessonsList: LessonsList | null = null;
+
+// While a lesson is open its note lane takes the timeline's place; the chosen timeline comes back when it closes.
 const setTimeline = (mode: TimelineMode): void => {
+	timelineMode = mode;
+	if (session?.isOpen) return;
 	app.dataset.timeline = mode;
 	scene.setTimeline(mode);
 	strip.setVisible(mode === 'strip');
@@ -192,7 +205,11 @@ const engines = new EngineController({
 	},
 	resetLatency: () => latency.reset(),
 });
-engines.onAudioBusy(() => metronome?.audioBusy());
+engines.onAudioBusy(() => {
+	session?.audioBusy();
+	metronome?.audioBusy();
+});
+engines.onOutputChange(() => session?.audioBusy());
 engines.onAudioReady(() => metronome?.audioReady());
 engines.onAudioFailed(() => metronome?.audioFailed());
 
@@ -201,7 +218,7 @@ const setupMetronome = (stored: unknown): void => {
 	if (!host) return;
 	const tapper = new TapTempo();
 	const bar = new MetronomeBar(host, {
-		toggle: () => metronome?.toggle(),
+		toggle: () => toggleMetronome(),
 		update: (patch) => metronome?.update(patch),
 		tap: () => {
 			const bpm = tapper.tap(performance.now());
@@ -215,6 +232,72 @@ const setupMetronome = (stored: unknown): void => {
 		initial: parseMetronomeSettings(stored),
 	});
 	window.addEventListener('beforeunload', () => metronomeSaver.flush());
+};
+
+// M and the bar's start button run a lesson try while a lesson is open, and the plain metronome otherwise.
+const toggleMetronome = (): void => {
+	if (session?.isOpen) session.toggle();
+	else metronome?.toggle();
+};
+
+const lessonSaver = debounced<LessonProgress>((values) => void save('lessons', values));
+
+const setupLessons = (stored: unknown): void => {
+	const host = document.getElementById('metronome');
+	if (!host || !metronome) return;
+	let progress = parseLessonProgress(stored);
+	let shown: { id: string; step: number } | null = null;
+	const remember = (p: LessonProgress): void => {
+		progress = p;
+		lessonSaver.save(p);
+		lessonsList?.render(p);
+	};
+	const lane = new LessonLane(laneHost, {
+		toggle: () => session?.toggle(),
+		again: () => session?.toggle(),
+		next: () => shown && session?.open(shown.id, shown.step + 1),
+		back: () => {
+			session?.close();
+			lessonsList?.open();
+		},
+		close: () => session?.close(),
+	});
+	session = new LessonSession({
+		metronome,
+		view: {
+			show: (state) => {
+				shown = { id: state.rudiment.id, step: state.step };
+				lane.show(state);
+			},
+			hide: () => lane.hide(),
+			highlight: (hand) => {
+				if (hand === null) scene.highlight(null);
+				else scene.highlight(hand === 'L' && progress.handCheck ? visualFor(progress.leftPad) : 'snare');
+			},
+		},
+		position: () => engines.audio.metronomePosition(),
+		progress: () => progress,
+		saveProgress: remember,
+		onOpen: (open) => {
+			if (open) {
+				app.dataset.timeline = 'off';
+				app.dataset.lesson = 'on';
+				scene.setTimeline('off');
+				strip.setVisible(false);
+			} else {
+				delete app.dataset.lesson;
+				scene.highlight(null);
+				setTimeline(timelineMode);
+			}
+		},
+	});
+	lessonsList = new LessonsList(settingsRoot, host, {
+		pick: (id, step) => session?.open(id, step),
+		setHandCheck: (on) => remember({ ...progress, handCheck: on }),
+		setLeftPad: (pad) => remember({ ...progress, leftPad: pad }),
+	});
+	lessonsList.render(progress);
+	window.addEventListener('beforeunload', () => lessonSaver.flush());
 };
 
 const setupSound = async (): Promise<void> => {
@@ -278,8 +361,9 @@ const setupLook = (storedLook: StoredRead, storedPresets: StoredRead): KitCustom
 	return customizer;
 };
 
-const playHit = (hit: PadHit, velocity: number, time = performance.now()): void => {
+const playHit = (hit: PadHit, velocity: number, time = performance.now(), keyboard = false): void => {
 	engines.audio.play(hit, velocity);
+	session?.hit(hit.piece, velocity, time, keyboard);
 	const piece = visualFor(hit.piece);
 	hitLog.add(piece, velocity, time);
 	scene.hit(hit.piece, velocity);
@@ -288,6 +372,8 @@ const playHit = (hit: PadHit, velocity: number, time = performance.now()): void 
 };
 
 const openSetup = (): void => {
+	session?.close();
+	lessonsList?.close();
 	setupOverlay.open();
 	setupOverlay.setDisconnected(selectedDeviceId === null);
 };
@@ -327,7 +413,7 @@ const selectDevice = (deviceId: string): void => {
 const attachKeyboardFallback = (): void => {
 	window.addEventListener('keydown', (event) => {
 		if (metronomeKey(event)) {
-			metronome?.toggle();
+			toggleMetronome();
 			return;
 		}
 		if (event.repeat) return;
@@ -336,7 +422,7 @@ const attachKeyboardFallback = (): void => {
 
 		const piece = KEYBOARD_MAP[event.key.toLowerCase()];
 		if (!piece) return;
-		playHit({ piece, zone: 'head' }, DEFAULT_VELOCITY);
+		playHit({ piece, zone: 'head' }, DEFAULT_VELOCITY, performance.now(), true);
 		setOverlayVisible(false);
 	});
 };
@@ -384,7 +470,7 @@ const init = async (): Promise<void> => {
 	attachKeyboardFallback();
 
 	const painted = nextFrames(2);
-	const [storedPadMap, storedSound, storedProfiles, storedActiveProfile, storedLook, storedLookPresets, storedTimeline, storedMetronome] = await Promise.all([
+	const [storedPadMap, storedSound, storedProfiles, storedActiveProfile, storedLook, storedLookPresets, storedTimeline, storedMetronome, storedLessons] = await Promise.all([
 		loadPadMap(),
 		load('soundSettings'),
 		read('mappingProfiles'),
@@ -393,8 +479,10 @@ const init = async (): Promise<void> => {
 		read('kitLookPresets'),
 		load('timeline'),
 		load('metronome'),
+		load('lessons'),
 	]);
 	setupMetronome(storedMetronome);
+	setupLessons(storedLessons);
 	const customizer = setupLook(storedLook, storedLookPresets);
 	const timeline = parseTimelineMode(storedTimeline);
 	setTimeline(timeline);
@@ -435,8 +523,18 @@ const init = async (): Promise<void> => {
 			void save('timeline', mode);
 		})],
 	]);
-	customizer.onOpen(() => settings.close());
-	settings.onOpen(() => customizer.close());
+	customizer.onOpen(() => {
+		settings.close();
+		lessonsList?.close();
+	});
+	settings.onOpen(() => {
+		customizer.close();
+		lessonsList?.close();
+	});
+	lessonsList?.onOpen(() => {
+		settings.close();
+		customizer.close();
+	});
 
 	setupOverlay.onComplete((map) => {
 		setPadMap(map, true);

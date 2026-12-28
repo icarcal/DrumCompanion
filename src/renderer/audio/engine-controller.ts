@@ -48,6 +48,7 @@ export class EngineController {
   private readonly busyCbs: (() => void)[] = [];
   private readonly readyCbs: (() => void)[] = [];
   private readonly failedCbs: (() => void)[] = [];
+  private readonly outputCbs: (() => void)[] = [];
 
   constructor(private readonly deps: ControllerDeps) {
     this.current = deps.web;
@@ -70,6 +71,11 @@ export class EngineController {
   // For the metronome: busy before the engine or kit changes, ready after, failed when the native engine fails.
   onAudioBusy(cb: () => void): void {
     this.busyCbs.push(cb);
+  }
+
+  // Any output device change, in every mode: the delay from the engine to the ears changes with it.
+  onOutputChange(cb: () => void): void {
+    this.outputCbs.push(cb);
   }
 
   onAudioReady(cb: () => void): void {
@@ -170,6 +176,7 @@ export class EngineController {
   async setOutputDevice(deviceId: string | null): Promise<void> {
     // The native engine reopens its device, which stops its metronome; Web Audio keeps its context and clock.
     const reopens = this.mode !== 'standard';
+    this.notify(this.outputCbs);
     if (reopens) this.notify(this.busyCbs);
     try {
       await this.current.setOutputDevice(deviceId);

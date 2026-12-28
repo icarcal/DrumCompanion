@@ -149,3 +149,33 @@ await shot('customize', 'ring', async (evaluate) => {
   })()`);
   if (result !== 'ok') throw new Error(result);
 });
+
+// A single paradiddle lesson, one and a half bars played on time. The graded bars start when the lane's now line
+// appears; its position then says exactly where the bar began.
+await shot('lesson', 'strip', async (evaluate) => {
+  const result = await evaluate(`(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    document.querySelector('.lessons-toggle').click();
+    await sleep(400);
+    document.querySelector('[data-rudiment="single-paradiddle"] .lessons-name')?.click();
+    await sleep(400);
+    if (document.getElementById('lesson-lane').hidden) return 'the lesson did not open';
+    const line = document.querySelector('.lesson-now');
+    const barStart = await new Promise((resolve) => {
+      const obs = new MutationObserver(() => {
+        if (!line.hidden && line.style.left) { obs.disconnect(); resolve(performance.now() - (parseFloat(line.style.left) / 100) * 4000); }
+      });
+      obs.observe(line, { attributes: true });
+      document.querySelector('[data-action="toggle"]').click();
+    });
+    for (let k = 0; k < 26; k++) {
+      const at = barStart + k * 250;
+      while (performance.now() < at - 3) await sleep(Math.max(0, at - performance.now() - 3));
+      while (performance.now() < at) {}
+      window.__hit(38, k % 4 === 0 ? 110 : 70);
+    }
+    await sleep(150);
+    return 'ok';
+  })()`);
+  if (result !== 'ok') throw new Error(result);
+});

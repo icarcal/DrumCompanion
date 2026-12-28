@@ -48,6 +48,7 @@ export class MetronomeBar implements MetronomeView {
   private readonly meterSelect = part(el('select', 'metro-select'), 'meter');
   private readonly volumeInput = part(el('input', 'metro-volume'), 'volume');
   private readonly moreBtn: HTMLButtonElement;
+  private readonly lockable: (HTMLInputElement | HTMLButtonElement | HTMLSelectElement)[];
   private settings: MetronomeSettings | null = null;
 
   constructor(host: HTMLElement, private readonly handlers: MetronomeBarHandlers) {
@@ -91,6 +92,7 @@ export class MetronomeBar implements MetronomeView {
     const more = el('span', 'metro-more');
     more.append(this.soundSelect, this.meterSelect, this.volumeInput);
     this.root.append(this.toggleBtn, bpmBox, slower, faster, tap, this.lights, more, this.moreBtn);
+    this.lockable = [this.bpmInput, slower, faster, tap, this.meterSelect];
     host.appendChild(this.root);
     this.setRunning(false);
   }
@@ -115,6 +117,11 @@ export class MetronomeBar implements MetronomeView {
         ...Array.from({ length: count }, (_, i) => el('i', i === 0 ? 'metro-light first' : 'metro-light')),
       );
     }
+  }
+
+  // A lesson fixes the tempo and meter; the sound and volume stay free.
+  setLocked(locked: boolean): void {
+    for (const control of this.lockable) control.disabled = locked;
   }
 
   showBeat(barBeat: number | null): void {
