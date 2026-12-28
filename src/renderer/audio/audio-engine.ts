@@ -3,6 +3,7 @@ import { clamp } from '../../shared/parse';
 import { DrumPieceId } from '../drums/drum-types';
 import { PadHit } from '../pads/pad-types';
 import { KitDefinition, RoundRobin, SoundKey, createRoundRobin } from './kit-model';
+import { CHOKE_FADE_MS } from '../../shared/choke';
 import { MAX_VOICES_PER_SOUND, VOICE_FADE_S, fetchKitDefinition, planHit } from './sampler';
 import { t } from '../i18n/i18n';
 import { BeatClock } from '../metronome/beat-clock';
@@ -334,7 +335,7 @@ export class WebAudioEngine implements AudioEngine {
 
     if (plan.chokeGroup !== null) {
       for (const list of this.voices.values()) {
-        for (const v of list) if (v.chokedBy === plan.chokeGroup) this.fade(v);
+        for (const v of list) if (v.chokedBy === plan.chokeGroup) this.fade(v, CHOKE_FADE_MS / 1000);
       }
     }
     const list = this.voices.get(key) ?? [];
@@ -376,14 +377,14 @@ export class WebAudioEngine implements AudioEngine {
     if (ctx && typeof ctx.close === 'function') await ctx.close().catch(() => {});
   }
 
-  private fade(v: Voice): void {
+  private fade(v: Voice, seconds = VOICE_FADE_S): void {
     if (v.fading) return;
     v.fading = true;
     const now = this.ctx!.currentTime;
     const g = v.gain.gain;
     g.cancelScheduledValues(now);
     g.setValueAtTime(g.value, now);
-    g.linearRampToValueAtTime(0, now + VOICE_FADE_S);
-    v.source.stop(now + VOICE_FADE_S);
+    g.linearRampToValueAtTime(0, now + seconds);
+    v.source.stop(now + seconds);
   }
 }

@@ -1,3 +1,4 @@
+import { CHOKE_FADE_MS } from '../shared/choke';
 import { spawn as nodeSpawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -54,7 +55,7 @@ export class LineSplitter {
 
 const ENGINE_FILES: Record<string, string> = { win32: 'drum-engine.exe', darwin: 'drum-engine' };
 
-export const CHOKE_FADE_MS = 30;
+export { CHOKE_FADE_MS };
 
 export function engineExePathFor(
   isPackaged: boolean,

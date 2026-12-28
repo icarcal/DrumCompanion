@@ -1,4 +1,5 @@
-import { WebAudioEngine, velocityToGain, MAX_VOICES_PER_SOUND, VOICE_FADE_S } from '../audio-engine';
+import { WebAudioEngine, velocityToGain, MAX_VOICES_PER_SOUND } from '../audio-engine';
+import { CHOKE_FADE_MS } from '../../../shared/choke';
 import { ACCENT_GAIN, BEAT_GAIN } from '../../metronome/click-samples';
 
 class FakeParam {
@@ -143,8 +144,8 @@ describe('WebAudioEngine', () => {
     const openGain = ctx.gains[ctx.gains.length - 1];
     const openSrc = ctx.sources[0];
     engine.play({ piece: 'hihat-closed', zone: 'head' }, 100);
-    expect(openGain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, VOICE_FADE_S);
-    expect(openSrc.stop).toHaveBeenCalledWith(VOICE_FADE_S);
+    expect(openGain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, CHOKE_FADE_MS / 1000);
+    expect(openSrc.stop).toHaveBeenCalledWith(CHOKE_FADE_MS / 1000);
     expect(ctx.sources[1].stop).not.toHaveBeenCalled();
   });
 

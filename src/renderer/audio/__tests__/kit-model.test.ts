@@ -1,4 +1,4 @@
-import { buildKit, soundKeyFor, createRoundRobin, pickSample, KitMapping } from '../kit-model';
+import { HIHAT_CHOKE_GROUP, buildKit, soundKeyFor, createRoundRobin, pickSample, KitMapping } from '../kit-model';
 import { SfzRegion } from '../sfz-parser';
 
 function region(o: Partial<SfzRegion>): SfzRegion {
@@ -93,12 +93,30 @@ describe('kit-model', () => {
   });
 
   it('choke group carried from SFZ', () => {
-    const kit = buildKit(mapping({ 'hihat-closed:head': [42] }), [
-      region({ lokey: 42, hikey: 42, group: 1, offBy: 2 }),
+    const kit = buildKit(mapping({ 'crash:head': [49] }), [
+      region({ lokey: 49, hikey: 49, group: 1, offBy: 2 }),
     ]);
-    const s = kit.sounds.get('hihat-closed:head')!;
+    const s = kit.sounds.get('crash:head')!;
     expect(s.chokeGroup).toBe(1);
     expect(s.chokedBy).toBe(2);
+  });
+
+  it.each([
+    ['has no choke rules', null, null],
+    ['makes every hi-hat sound cut the others', 1, 1],
+  ])('closed and pedal hi-hat stop only the open one when the SFZ %s', (_name, group, offBy) => {
+    const kit = buildKit(
+      mapping({ 'hihat-closed:head': [42], 'hihat-pedal:head': [44], 'hihat-open:head': [46], 'hihat-open:edge': [46] }),
+      [42, 44, 46].map((k) => region({ lokey: k, hikey: k, group, offBy })),
+    );
+    const rules = (key: 'hihat-closed:head' | 'hihat-pedal:head' | 'hihat-open:head' | 'hihat-open:edge') => {
+      const s = kit.sounds.get(key)!;
+      return [s.chokeGroup, s.chokedBy];
+    };
+    expect(rules('hihat-closed:head')).toEqual([HIHAT_CHOKE_GROUP, null]);
+    expect(rules('hihat-pedal:head')).toEqual([HIHAT_CHOKE_GROUP, null]);
+    expect(rules('hihat-open:head')).toEqual([null, HIHAT_CHOKE_GROUP]);
+    expect(rules('hihat-open:edge')).toEqual([null, HIHAT_CHOKE_GROUP]);
   });
 
   it('samplePaths unique', () => {

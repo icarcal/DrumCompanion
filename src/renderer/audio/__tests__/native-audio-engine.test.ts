@@ -1,3 +1,4 @@
+import { HIHAT_CHOKE_GROUP } from '../kit-model';
 import {
   NativeAudioEngine,
   NativeBridge,
@@ -135,11 +136,11 @@ describe('NativeAudioEngine', () => {
   it('sends the hi-hat choke inside the play message (one IPC per hit)', async () => {
     const { engine, bridge } = await setup();
     engine.play({ piece: 'hihat-open', zone: 'head' }, 100);
-    expect(bridge.play.mock.calls[0][2]).toBe(1);
-    expect(bridge.play.mock.calls[0][4]).toBe(2);
+    expect(bridge.play.mock.calls[0][2]).toBe(HIHAT_CHOKE_GROUP);
+    expect(bridge.play.mock.calls[0][4]).toBe(-1);
     engine.play({ piece: 'hihat-closed', zone: 'head' }, 100);
     expect(bridge.play.mock.calls[1][2]).toBe(-1);
-    expect(bridge.play.mock.calls[1][4]).toBe(1);
+    expect(bridge.play.mock.calls[1][4]).toBe(HIHAT_CHOKE_GROUP);
     engine.play({ piece: 'snare', zone: 'head' }, 100);
     expect(bridge.play.mock.calls[2][4]).toBe(-1);
   });
