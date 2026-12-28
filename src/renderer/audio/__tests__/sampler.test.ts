@@ -1,4 +1,4 @@
-import { buildKit, createRoundRobin } from '../kit-model';
+import { HIHAT_CHOKE_GROUP, buildKit, createRoundRobin } from '../kit-model';
 import { parseSfz } from '../sfz-parser';
 import { fetchKitDefinition, planHit, velocityToGain } from '../sampler';
 
@@ -30,8 +30,8 @@ describe('planHit', () => {
   it('carries the hi-hat choke rules', () => {
     const open = planHit(kit, { piece: 'hihat-open', zone: 'head' }, 100, createRoundRobin(), 1)!;
     const closed = planHit(kit, { piece: 'hihat-closed', zone: 'head' }, 100, createRoundRobin(), 1)!;
-    expect(open.chokedBy).toBe(1);
-    expect(closed.chokeGroup).toBe(1);
+    expect(open.chokedBy).toBe(HIHAT_CHOKE_GROUP);
+    expect(closed.chokeGroup).toBe(HIHAT_CHOKE_GROUP);
   });
 
   it('returns undefined for a piece the kit does not have', () => {

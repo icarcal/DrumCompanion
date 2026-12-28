@@ -28,6 +28,7 @@ function baseEngine(name: string) {
     }),
     play: jest.fn(),
     setMasterVolume: jest.fn(),
+    setPlayAlong: jest.fn(),
     setPieceVolume: jest.fn(),
     currentKitId: jest.fn(() => kit),
     currentCredits: jest.fn(() => (kit ? `credits ${kit}` : null)),
@@ -131,6 +132,7 @@ describe('EngineController', () => {
     expect(t.ui.setOutputDeviceId).toHaveBeenLastCalledWith('Speakers (HECATE G1500 BAR)');
     expect(t.native.loadKit).toHaveBeenCalledWith('kit-a', expect.any(Function));
     expect(t.native.setMasterVolume).toHaveBeenLastCalledWith(DEFAULT_SOUND_SETTINGS.master);
+    expect(t.native.setPlayAlong).toHaveBeenLastCalledWith(DEFAULT_SOUND_SETTINGS.playAlong);
     expect(t.controller.audio).toBe(t.native);
     expect(t.controller.activeMode).toBe('low');
     expect(t.resetLatency).toHaveBeenCalled();

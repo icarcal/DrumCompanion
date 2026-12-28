@@ -23,6 +23,7 @@ function setup() {
     shutdown: jest.fn(async () => {}),
     play: jest.fn(() => true),
     master: jest.fn(() => true),
+    playAlong: jest.fn(() => true),
     metro: jest.fn(() => true),
     metroStop: jest.fn(() => true),
     onEvent: jest.fn((cb: (e: NativeEvent) => void) => {
@@ -108,6 +109,10 @@ describe('registerNativeAudioIpc', () => {
     expect(sidecar.play).toHaveBeenLastCalledWith(1, 0, -1, 2, -1);
     send('native-audio:master', 0);
     expect(sidecar.master).toHaveBeenCalledWith(0);
+    send('native-audio:play-along', true);
+    expect(sidecar.playAlong).toHaveBeenLastCalledWith(true);
+    send('native-audio:play-along', 'yes');
+    expect(sidecar.playAlong).toHaveBeenLastCalledWith(false);
   });
 
   it('forwards metronome start and stop to the engine', () => {

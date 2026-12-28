@@ -93,6 +93,8 @@ export const es: Record<Message, string> = {
   'Saved device not connected': 'El dispositivo guardado no está conectado',
   'Could not switch to that output device; using the system default.': 'No se pudo cambiar a esa salida; usando la predeterminada del sistema.',
   'Master volume': 'Volumen general',
+  'Play along with music': 'Tocar con música',
+  'Makes the drums sound fuller and leaves room for Spotify or YouTube, so they stop fighting. Soft and hard hits sound a little closer.': 'La batería suena más llena y deja sitio a Spotify o YouTube, para que no se peleen. Los golpes suaves y fuertes suenan un poco más parecidos.',
   'Hi-hat open threshold': 'Umbral de apertura del hi-hat',
   'Run pad setup again': 'Repetir configuración de pads',
   Preset: 'Preajuste',

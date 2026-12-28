@@ -2,6 +2,9 @@ import { DrumPieceId } from '../drums/drum-types';
 import { PadHit, PadZone } from '../pads/pad-types';
 import { SfzRegion } from './sfz-parser';
 
+// Outside the numbers SFZ files use, so no other sound joins the hi-hat's choke by accident.
+export const HIHAT_CHOKE_GROUP = 1000;
+
 export type SoundKey = `${DrumPieceId}:${PadZone}`;
 
 export interface KitMapping {
@@ -37,7 +40,24 @@ function firstNonNull(values: (number | null)[]): number | null {
   return values.find((v) => v !== null) ?? null;
 }
 
-function buildSound(regions: SfzRegion[]): KitSound {
+// Kits disagree on hi-hat chokes: some have none, others make each hit cut the one before.
+// So the app sets them: closing the hi-hat stops the open sound, and nothing else is cut.
+function chokeRules(key: SoundKey, regions: SfzRegion[]): Pick<KitSound, 'chokeGroup' | 'chokedBy'> {
+  switch (key.split(':')[0]) {
+    case 'hihat-closed':
+    case 'hihat-pedal':
+      return { chokeGroup: HIHAT_CHOKE_GROUP, chokedBy: null };
+    case 'hihat-open':
+      return { chokeGroup: null, chokedBy: HIHAT_CHOKE_GROUP };
+    default:
+      return {
+        chokeGroup: firstNonNull(regions.map((r) => r.group)),
+        chokedBy: firstNonNull(regions.map((r) => r.offBy)),
+      };
+  }
+}
+
+function buildSound(key: SoundKey, regions: SfzRegion[]): KitSound {
   const byRange = new Map<string, SfzRegion[]>();
   for (const r of regions) {
     const k = `${r.lovel}-${r.hivel}`;
@@ -55,8 +75,7 @@ function buildSound(regions: SfzRegion[]): KitSound {
   layers.sort((a, b) => a.lovel - b.lovel || a.hivel - b.hivel);
   return {
     layers,
-    chokeGroup: firstNonNull(regions.map((r) => r.group)),
-    chokedBy: firstNonNull(regions.map((r) => r.offBy)),
+    ...chokeRules(key, regions),
   };
 }
 
@@ -66,7 +85,7 @@ export function buildKit(mapping: KitMapping, regions: SfzRegion[]): KitDefiniti
   for (const [key, midiKeys] of Object.entries(mapping.sounds) as [SoundKey, number[]][]) {
     const matched = regions.filter((r) => midiKeys.some((k) => k >= r.lokey && k <= r.hikey));
     if (matched.length === 0) continue;
-    const sound = buildSound(matched);
+    const sound = buildSound(key, matched);
     sounds.set(key, sound);
     sound.layers.forEach((l) => l.samples.forEach((s) => paths.add(s)));
   }

@@ -3,6 +3,7 @@ import { clamp } from '../../shared/parse';
 import { DrumPieceId } from '../drums/drum-types';
 import { PadHit } from '../pads/pad-types';
 import { KitDefinition, RoundRobin, SoundKey, createRoundRobin } from './kit-model';
+import { CHOKE_FADE_MS } from '../../shared/choke';
 import { MAX_VOICES_PER_SOUND, VOICE_FADE_S, fetchKitDefinition, planHit } from './sampler';
 import { t } from '../i18n/i18n';
 import { BeatClock } from '../metronome/beat-clock';
@@ -20,6 +21,7 @@ export interface AudioEngine {
   play(hit: PadHit, velocity: number): void;
   setMasterVolume(v: number): void;
   setPieceVolume(piece: DrumPieceId, v: number): void;
+  setPlayAlong(on: boolean): void;
   currentKitId(): string | null;
   currentCredits(): string | null;
   outputLatencyMs(): number | null;
@@ -59,6 +61,11 @@ interface MetroRun {
   heard: { time: number; barBeat: number }[];
 }
 
+interface PlayAlongNodes {
+  input: DynamicsCompressorNode;
+  output: GainNode;
+}
+
 interface Voice {
   source: AudioBufferSourceNode;
   gain: GainNode;
@@ -68,10 +75,44 @@ interface Voice {
 
 type SinkContext = AudioContext & { setSinkId(id: string): Promise<void> };
 
+// Same idea as the native engine: lift the body of each hit, and keep the output under half scale for other apps.
+const ALONG_CEILING = 0.5;
+const ALONG_CURVE = Float32Array.from({ length: 1025 }, (_, i) => {
+  const x = (i - 512) / 256;
+  const knee = 0.8;
+  const a = Math.abs(x);
+  const y = a <= knee ? a : knee + (1 - knee) * Math.tanh((a - knee) / (1 - knee));
+  return Math.sign(x) * y * ALONG_CEILING;
+});
+
+function createPlayAlong(ctx: AudioContext, master: GainNode): PlayAlongNodes {
+  const input = ctx.createDynamicsCompressor();
+  input.threshold.value = -6;
+  input.knee.value = 0;
+  input.ratio.value = 4;
+  input.attack.value = 0;
+  input.release.value = 0.05;
+  // The browser's compressor already lifts its output by 2.7 dB; this makes it the native engine's 2.5 times.
+  const lift = ctx.createGain();
+  lift.gain.value = 1.84;
+  // The curve only takes -1 to 1, so it covers -2 to 2 and its input is halved.
+  const output = ctx.createGain();
+  output.gain.value = 0.5;
+  const ceiling = ctx.createWaveShaper();
+  ceiling.curve = ALONG_CURVE;
+  input.connect(lift);
+  lift.connect(master);
+  output.connect(ceiling);
+  ceiling.connect(ctx.destination);
+  return { input, output };
+}
+
 export class WebAudioEngine implements AudioEngine {
   private ctx: AudioContext | null;
   private master: GainNode | null = null;
   private masterVolume = 1;
+  private playAlong = false;
+  private along: PlayAlongNodes | null = null;
   private pieceVolume = new Map<DrumPieceId, number>();
   private kit: KitDefinition | null = null;
   private buffers = new Map<string, AudioBuffer>();
@@ -105,9 +146,22 @@ export class WebAudioEngine implements AudioEngine {
     if (!this.master) {
       this.master = this.ctx.createGain();
       this.master.gain.value = this.masterVolume;
-      this.master.connect(this.ctx.destination);
+      this.connectOutput(this.ctx, this.master);
     }
     return this.ctx;
+  }
+
+  private connectOutput(ctx: AudioContext, master: GainNode): void {
+    this.along = this.playAlong ? createPlayAlong(ctx, master) : null;
+    master.connect(this.along?.output ?? ctx.destination);
+  }
+
+  setPlayAlong(on: boolean): void {
+    if (on === this.playAlong) return;
+    this.playAlong = on;
+    if (!this.ctx || !this.master) return;
+    this.master.disconnect();
+    this.connectOutput(this.ctx, this.master);
   }
 
   outputLatencyMs(): number | null {
@@ -305,7 +359,7 @@ export class WebAudioEngine implements AudioEngine {
     gain.gain.value = m.plan.volume * (accent ? pick.accentGain : pick.beatGain);
     source.buffer = accent ? pick.accent : pick.beat;
     source.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.along?.output ?? ctx.destination);
     m.pending.add(source);
     source.onended = () => m.pending.delete(source);
     source.start(when);
@@ -334,7 +388,7 @@ export class WebAudioEngine implements AudioEngine {
 
     if (plan.chokeGroup !== null) {
       for (const list of this.voices.values()) {
-        for (const v of list) if (v.chokedBy === plan.chokeGroup) this.fade(v);
+        for (const v of list) if (v.chokedBy === plan.chokeGroup) this.fade(v, CHOKE_FADE_MS / 1000);
       }
     }
     const list = this.voices.get(key) ?? [];
@@ -346,7 +400,7 @@ export class WebAudioEngine implements AudioEngine {
     gain.gain.value = plan.gain;
     source.buffer = buffer;
     source.connect(gain);
-    gain.connect(this.master!);
+    gain.connect(this.along?.input ?? this.master!);
     const voice: Voice = { source, gain, chokedBy: plan.chokedBy, fading: false };
     list.push(voice);
     this.voices.set(key, list);
@@ -373,17 +427,18 @@ export class WebAudioEngine implements AudioEngine {
     const ctx = this.ctx;
     this.ctx = null;
     this.master = null;
+    this.along = null;
     if (ctx && typeof ctx.close === 'function') await ctx.close().catch(() => {});
   }
 
-  private fade(v: Voice): void {
+  private fade(v: Voice, seconds = VOICE_FADE_S): void {
     if (v.fading) return;
     v.fading = true;
     const now = this.ctx!.currentTime;
     const g = v.gain.gain;
     g.cancelScheduledValues(now);
     g.setValueAtTime(g.value, now);
-    g.linearRampToValueAtTime(0, now + VOICE_FADE_S);
-    v.source.stop(now + VOICE_FADE_S);
+    g.linearRampToValueAtTime(0, now + seconds);
+    v.source.stop(now + seconds);
   }
 }

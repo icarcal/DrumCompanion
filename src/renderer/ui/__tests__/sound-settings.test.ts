@@ -29,6 +29,7 @@ describe('SoundSettings', () => {
     expect(DEFAULT_SOUND_SETTINGS).toEqual({
       kitId: null,
       master: 0.8,
+      playAlong: false,
       pieces: {},
       hihatThreshold: 64,
       outputDeviceId: null,
@@ -62,6 +63,27 @@ describe('SoundSettings', () => {
     expect(master.value).toBe('80');
     slide(master, '50');
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ master: 0.5 }));
+  });
+
+  it.each(['input.master-volume', 'input[data-piece="snare"]'])('shows the volume of %s in percent and follows the slider', (selector) => {
+    const { container } = setup();
+    const input = container.querySelector<HTMLInputElement>(selector)!;
+    const readout = input.closest('.sound-row')!.querySelector('.volume-readout')!;
+    expect(readout.textContent).toBe(`${input.value}%`);
+    slide(input, '35');
+    expect(readout.textContent).toBe('35%');
+    expect(input.getAttribute('aria-valuetext')).toBe('35%');
+  });
+
+  it('play along switch shows the saved value and emits changes', () => {
+    const { container, onChange } = setup(KITS, { ...DEFAULT_SOUND_SETTINGS, playAlong: true });
+    const toggle = container.querySelector<HTMLButtonElement>('.play-along')!;
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    toggle.click();
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ playAlong: false }));
+    expect(parseSoundSettings({ playAlong: true }).playAlong).toBe(true);
+    expect(parseSoundSettings({ playAlong: 'yes' }).playAlong).toBe(false);
   });
 
   it('per-piece volume emits values', () => {

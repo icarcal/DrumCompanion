@@ -207,6 +207,10 @@ The **Audio engine** switch picks how hits reach your ears:
 
 If a native mode fails, the app falls back (Ultra low → Low latency → Standard) and shows the reason under the switch. A crash or a missing engine goes straight to Standard; pick the mode again to retry. The output device you chose carries over between engines by its name. The native modes need the engine built (below).
 
+### Playing along with music
+
+Turn on **Play along with music** (bottom left, under the volume) when Spotify or YouTube plays next to the drums. Without it, hard hits can fill the whole output, so the drums and the music together overload it. With it, the app tames the spike of each hit, lifts the rest, and never uses more than half of the output's level. It adds no delay in the Low latency and Ultra low modes. Soft and hard hits sound a little closer.
+
 ## Native audio engine
 
 The Low latency and Ultra low audio modes use a small native program, `native/bin/drum-engine.exe`, built from `native/engine.c` with [miniaudio](https://miniaud.io) (vendored in `native/vendor`). It runs on Windows (WASAPI) and macOS (Core Audio).

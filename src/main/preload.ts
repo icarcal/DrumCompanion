@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('nativeAudio', {
   play: (sampleId, gain, group, voiceKey, chokeGroup) =>
     ipcRenderer.send(IPC.native.play, sampleId, gain, group, voiceKey, chokeGroup),
   master: (gain) => ipcRenderer.send(IPC.native.master, gain),
+  playAlong: (on) => ipcRenderer.send(IPC.native.playAlong, on),
   metro: (bpm, beats, accentId, beatId, accentGain, beatGain) =>
     ipcRenderer.send(IPC.native.metro, bpm, beats, accentId, beatId, accentGain, beatGain),
   metroStop: () => ipcRenderer.send(IPC.native.metroStop),

@@ -1,3 +1,4 @@
+import { HIHAT_CHOKE_GROUP } from '../kit-model';
 import {
   NativeAudioEngine,
   NativeBridge,
@@ -49,6 +50,7 @@ function makeBridge() {
     stats: jest.fn(async () => ({ open: true, running: true, bufferMs: 10, periodFrames: 240, periods: 2, sampleRate: 48000 })),
     play: jest.fn(),
     master: jest.fn(),
+    playAlong: jest.fn(),
     metro: jest.fn(),
     metroStop: jest.fn(),
     onEvent: jest.fn((cb: (e: NativeEvent) => void) => {
@@ -86,6 +88,16 @@ describe('NativeAudioEngine', () => {
     expect(bridge.open).toHaveBeenCalledWith('exclusive', 'Headphones (B)');
     expect(bridge.master).toHaveBeenLastCalledWith(0.4);
     expect(engine.activeMode()).toBe('exclusive');
+  });
+
+  it('sends play along, and again after every open', async () => {
+    const { engine, bridge } = await setup();
+    expect(bridge.playAlong).toHaveBeenLastCalledWith(false);
+    engine.setPlayAlong(true);
+    expect(bridge.playAlong).toHaveBeenLastCalledWith(true);
+    bridge.playAlong.mockClear();
+    await engine.start('shared', null);
+    expect(bridge.playAlong).toHaveBeenCalledWith(true);
   });
 
   it('reports output latency as the engine buffer plus 3 ms', async () => {
@@ -135,11 +147,11 @@ describe('NativeAudioEngine', () => {
   it('sends the hi-hat choke inside the play message (one IPC per hit)', async () => {
     const { engine, bridge } = await setup();
     engine.play({ piece: 'hihat-open', zone: 'head' }, 100);
-    expect(bridge.play.mock.calls[0][2]).toBe(1);
-    expect(bridge.play.mock.calls[0][4]).toBe(2);
+    expect(bridge.play.mock.calls[0][2]).toBe(HIHAT_CHOKE_GROUP);
+    expect(bridge.play.mock.calls[0][4]).toBe(-1);
     engine.play({ piece: 'hihat-closed', zone: 'head' }, 100);
     expect(bridge.play.mock.calls[1][2]).toBe(-1);
-    expect(bridge.play.mock.calls[1][4]).toBe(1);
+    expect(bridge.play.mock.calls[1][4]).toBe(HIHAT_CHOKE_GROUP);
     engine.play({ piece: 'snare', zone: 'head' }, 100);
     expect(bridge.play.mock.calls[2][4]).toBe(-1);
   });
