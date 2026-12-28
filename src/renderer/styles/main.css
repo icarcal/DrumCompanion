@@ -101,6 +101,16 @@ body {
   gap: 4px;
 }
 
+.quick-sound .sound-row.play-along-row,
+.quick-sound .sound-row.volume-row {
+  grid-template-columns: 1fr auto;
+}
+
+.quick-sound .sound-row.volume-row input {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+
 .hit-number {
   position: absolute;
   z-index: 1;

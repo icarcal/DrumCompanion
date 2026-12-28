@@ -168,8 +168,9 @@ export class EngineController {
   }
 
   applyVolumes(): void {
-    const { master, pieces } = this.deps.values();
+    const { master, playAlong, pieces } = this.deps.values();
     this.current.setMasterVolume(master);
+    this.current.setPlayAlong(playAlong);
     for (const { id } of DRUM_PIECES) this.current.setPieceVolume(id, pieces[id] ?? 1);
   }
 

@@ -218,6 +218,10 @@ export class NativeAudioSidecar {
     return g !== null && this.send(`master ${g}`);
   }
 
+  playAlong(on: boolean): boolean {
+    return this.send(`play-along ${on ? 1 : 0}`);
+  }
+
   metro(bpm: number, beats: number, accentId: number, beatId: number, accentGain: number, beatGain: number): boolean {
     const ga = formatGain(accentGain);
     const gb = formatGain(beatGain);

@@ -270,9 +270,11 @@ describe('NativeAudioSidecar', () => {
     expect(sidecar.play(3, 0.5, -1, 7)).toBe(true);
     expect(sidecar.play(3, 40, 2, 7)).toBe(true);
     expect(sidecar.master(0.8)).toBe(true);
+    expect(sidecar.playAlong(true)).toBe(true);
+    expect(sidecar.playAlong(false)).toBe(true);
     expect(sidecar.play(1.5, 0, -1, 1)).toBe(false);
     expect(sidecar.play(1, NaN, -1, 1)).toBe(false);
-    expect(child().written.slice(1)).toEqual(['play 3 0.5 -1 7\n', 'play 3 16 2 7\n', 'master 0.8\n']);
+    expect(child().written.slice(1)).toEqual(['play 3 0.5 -1 7\n', 'play 3 16 2 7\n', 'master 0.8\n', 'play-along 1\n', 'play-along 0\n']);
   });
 
   it('writes metronome commands and refuses bad values without writing', async () => {

@@ -47,6 +47,7 @@ export interface NativeBridge {
   shutdown(): Promise<void>;
   play(sampleId: number, gain: number, group: number, voiceKey: number, chokeGroup: number): void;
   master(gain: number): void;
+  playAlong(on: boolean): void;
   metro(bpm: number, beats: number, accentId: number, beatId: number, accentGain: number, beatGain: number): void;
   metroStop(): void;
   onEvent(cb: (e: NativeEvent) => void): () => void;
@@ -80,6 +81,7 @@ export function createIpcBridge(api: NativeIpcApi): NativeBridge {
     },
     play: (id, gain, group, key, chokeGroup) => api.play(id, gain, group, key, chokeGroup),
     master: (gain) => api.master(gain),
+    playAlong: (on) => api.playAlong(on),
     metro: (bpm, beats, accentId, beatId, accentGain, beatGain) => api.metro(bpm, beats, accentId, beatId, accentGain, beatGain),
     metroStop: () => api.metroStop(),
     onEvent: (cb) => api.onEvent(cb),
@@ -95,6 +97,7 @@ export class NativeAudioEngine implements AudioEngine {
   private opened: NativeOpened | null = null;
   private active = false;
   private masterVolume = 1;
+  private playAlong = false;
   private pieceVolume = new Map<DrumPieceId, number>();
   private kit: KitDefinition | null = null;
   private sampleIds = new Map<string, number>();
@@ -133,6 +136,7 @@ export class NativeAudioEngine implements AudioEngine {
     this.mode = mode;
     this.opened = opened;
     this.bridge.master(this.masterVolume);
+    this.bridge.playAlong(this.playAlong);
     return opened;
   }
 
@@ -256,6 +260,11 @@ export class NativeAudioEngine implements AudioEngine {
   setMasterVolume(v: number): void {
     this.masterVolume = clamp(v, 0, 1);
     this.bridge.master(this.masterVolume);
+  }
+
+  setPlayAlong(on: boolean): void {
+    this.playAlong = on;
+    this.bridge.playAlong(on);
   }
 
   setPieceVolume(piece: DrumPieceId, v: number): void {

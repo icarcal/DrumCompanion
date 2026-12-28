@@ -84,6 +84,31 @@
   margin: 0;
 }
 
+.sound-row.volume-row {
+  grid-template-columns: 120px 1fr 5ch;
+}
+
+.volume-readout {
+  color: var(--text);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sound-row.play-along-row {
+  grid-template-columns: 1fr auto;
+}
+
+.info-tip {
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--stroke);
+  border-radius: 50%;
+  font: italic 600 10px/1 var(--font-body);
+  cursor: help;
+}
+
 .piece-volumes {
   display: flex;
   flex-direction: column;

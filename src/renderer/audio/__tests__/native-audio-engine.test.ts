@@ -50,6 +50,7 @@ function makeBridge() {
     stats: jest.fn(async () => ({ open: true, running: true, bufferMs: 10, periodFrames: 240, periods: 2, sampleRate: 48000 })),
     play: jest.fn(),
     master: jest.fn(),
+    playAlong: jest.fn(),
     metro: jest.fn(),
     metroStop: jest.fn(),
     onEvent: jest.fn((cb: (e: NativeEvent) => void) => {
@@ -87,6 +88,16 @@ describe('NativeAudioEngine', () => {
     expect(bridge.open).toHaveBeenCalledWith('exclusive', 'Headphones (B)');
     expect(bridge.master).toHaveBeenLastCalledWith(0.4);
     expect(engine.activeMode()).toBe('exclusive');
+  });
+
+  it('sends play along, and again after every open', async () => {
+    const { engine, bridge } = await setup();
+    expect(bridge.playAlong).toHaveBeenLastCalledWith(false);
+    engine.setPlayAlong(true);
+    expect(bridge.playAlong).toHaveBeenLastCalledWith(true);
+    bridge.playAlong.mockClear();
+    await engine.start('shared', null);
+    expect(bridge.playAlong).toHaveBeenCalledWith(true);
   });
 
   it('reports output latency as the engine buffer plus 3 ms', async () => {

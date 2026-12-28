@@ -68,6 +68,13 @@ static void thread_join(Thread t) { pthread_join(t, NULL); }
 #define RING_SIZE 4096
 #define MAX_GAIN 16.0f
 #define CLIP_KNEE 0.8f
+// Play along: a compressor lifts the body of each hit, and the output stays under half scale so other apps have room.
+#define ALONG_THRESHOLD 0.5f
+#define ALONG_RATIO 4.0f
+#define ALONG_RELEASE_MS 50.0f
+#define ALONG_MAKEUP 2.5f
+#define ALONG_CEILING 0.5f
+#define ALONG_RAMP_MS 10.0f
 #define LINE_MAX_BYTES 8192
 #define HEADROOM_LIVE 56
 #define MAX_TOTAL_BYTES ((uint64_t)2 << 30)
@@ -173,9 +180,12 @@ typedef struct {
   float masterTarget;
   float masterStep;
   uint32_t masterRampLeft;
+  float along;
+  float alongEnv;
   uint32_t seenKillGen;
 } Mixer;
 
+static _Atomic int g_playAlong = 0;
 static _Atomic int g_metroOn = 0;
 static _Atomic uint64_t g_metroBeats = 0;
 static _Atomic uint32_t g_metroBarBeat = 0;
@@ -191,6 +201,8 @@ static void mixer_init(Mixer *m) {
   m->master = m->masterTarget = 1.0f;
   m->masterStep = 0.0f;
   m->masterRampLeft = 0;
+  m->along = 0.0f;
+  m->alongEnv = 0.0f;
   m->seenKillGen = 0;
 }
 
@@ -412,6 +424,19 @@ static inline float soft_clip(float x) {
   return x < 0.0f ? -y : y;
 }
 
+static inline float along_step(float along, float target) {
+  const float step = 1000.0f / (ALONG_RAMP_MS * (float)ENGINE_RATE);
+  return along < target ? fminf(along + step, target) : fmaxf(along - step, target);
+}
+
+// Follows peaks at once (no look-ahead, so no added delay) and lets go slowly, so a hit's ring comes up after its spike.
+static inline float along_gain(float *env, float release, float l, float r) {
+  float peak = fminf(fmaxf(fabsf(l), fabsf(r)), 64.0f);
+  *env = fmaxf(peak, *env * release);
+  float gain = *env > ALONG_THRESHOLD ? powf(*env / ALONG_THRESHOLD, 1.0f / ALONG_RATIO - 1.0f) : 1.0f;
+  return gain * ALONG_MAKEUP;
+}
+
 static void mixer_render(Mixer *m, float *out, uint32_t frames) {
   memset(out, 0, (size_t)frames * CHANNELS * sizeof(float));
   metro_schedule(m, frames);
@@ -447,17 +472,27 @@ static void mixer_render(Mixer *m, float *out, uint32_t frames) {
     if (v->pos >= v->frames) v->active = 0;
   }
 
+  const float alongTarget = atomic_load_explicit(&g_playAlong, memory_order_relaxed) ? 1.0f : 0.0f;
+  const float alongRelease = expf(-1000.0f / (ALONG_RELEASE_MS * (float)ENGINE_RATE));
+  float along = m->along;
   for (uint32_t f = 0; f < frames; f++) {
     if (m->masterRampLeft) {
       if (--m->masterRampLeft == 0) m->master = m->masterTarget;
       else m->master += m->masterStep;
     }
     float mg = m->master;
+    along = along_step(along, alongTarget);
+    if (along > 0.0f) mg *= 1.0f + along * (along_gain(&m->alongEnv, alongRelease, out[2 * f], out[2 * f + 1]) - 1.0f);
     out[2 * f] *= mg;
     out[2 * f + 1] *= mg;
   }
   render_clicks(m, out, frames);
-  for (uint32_t f = 0; f < frames * CHANNELS; f++) out[f] = soft_clip(out[f]);
+  for (uint32_t f = 0; f < frames; f++) {
+    m->along = along_step(m->along, alongTarget);
+    const float scale = 1.0f + m->along * (ALONG_CEILING - 1.0f);
+    out[2 * f] = soft_clip(out[2 * f]) * scale;
+    out[2 * f + 1] = soft_clip(out[2 * f + 1]) * scale;
+  }
   m->frame += frames;
   atomic_store_explicit(&g_mixFrame, m->frame, memory_order_relaxed);
 }
@@ -705,6 +740,15 @@ static void cmd_metro_stop(char *args) {
   if (!g_devOpen) return;
   Cmd c = { .type = CMD_METRO_STOP };
   if (!ring_push(&g_ring, &c)) event_error("metro-stop", "command queue full");
+}
+
+static void cmd_play_along(char *args) {
+  int32_t on;
+  if (!parse_int(next_tok(&args), &on) || !no_more(&args) || (on != 0 && on != 1)) {
+    event_error("play-along", "usage: play-along <0|1>");
+    return;
+  }
+  atomic_store(&g_playAlong, on);
 }
 
 static void cmd_master(char *args) {
@@ -968,6 +1012,7 @@ static int dispatch(char *line) {
   if (strcmp(cmd, "play") == 0) cmd_play(p);
   else if (strcmp(cmd, "choke") == 0) cmd_choke(p);
   else if (strcmp(cmd, "master") == 0) cmd_master(p);
+  else if (strcmp(cmd, "play-along") == 0) cmd_play_along(p);
   else if (strcmp(cmd, "metro") == 0) cmd_metro(p);
   else if (strcmp(cmd, "metro-stop") == 0) cmd_metro_stop(p);
   else if (strcmp(cmd, "ping") == 0) out_line("{\"pong\":true}");
@@ -1233,6 +1278,73 @@ static void selftest_metro_race(void) {
   st_reset();
 }
 
+static float gen_hit(uint32_t f, int ch) {
+  (void)ch;
+  return expf(-(float)f / 4000.0f) * sinf((float)f * 0.05f);
+}
+static float st_peak(const float *b, uint32_t frames) {
+  float p = 0.0f;
+  for (uint32_t i = 0; i < frames * CHANNELS; i++) if (fabsf(b[i]) > p) p = fabsf(b[i]);
+  return p;
+}
+static float st_rms(const float *b, uint32_t frames) {
+  double e = 0.0;
+  for (uint32_t i = 0; i < frames * CHANNELS; i++) e += (double)b[i] * b[i];
+  return (float)sqrt(e / (frames * CHANNELS));
+}
+
+static void selftest_play_along(void) {
+  enum { LEN = 24000 };
+  static float out[LEN * CHANNELS];
+  st_publish(20, LEN, 2, gen_hit);
+  st_publish(21, LEN, 2, gen_tiny);
+  st_publish(22, LEN, 2, gen_square);
+
+  st_reset();
+  st_play(20, 1.0f, -1, 1);
+  mixer_process(&g_mixer, &g_ring, out, LEN);
+  float plainPeak = st_peak(out, LEN), plainRms = st_rms(out, LEN);
+
+  atomic_store(&g_playAlong, 1);
+  st_reset();
+  mixer_process(&g_mixer, &g_ring, out, 1000);
+  st_play(20, 1.0f, -1, 1);
+  mixer_process(&g_mixer, &g_ring, out, LEN);
+  float peak = st_peak(out, LEN), rms = st_rms(out, LEN);
+  float gainDb = 20.0f * log10f((rms / peak) / (plainRms / plainPeak));
+  printf("    one hard hit: peak %.3f -> %.3f, %.1f dB louder at the same peak\n", plainPeak, peak, gainDb);
+  check(peak <= ALONG_CEILING, "play along: a hard hit stays under the ceiling");
+  check(gainDb > 3.0f, "play along: the hit is over 3 dB louder than a plain one of the same peak");
+
+  st_reset();
+  mixer_process(&g_mixer, &g_ring, out, 1000);
+  st_play(20, 0.25f, -1, 1);
+  mixer_process(&g_mixer, &g_ring, out, LEN);
+  float soft = st_peak(out, LEN);
+  printf("    soft hit (-12 dB in): peak %.3f, %.1f dB under the hard one\n", soft, 20.0f * log10f(peak / soft));
+  check(soft < peak * 0.7f, "play along: a soft hit is still clearly softer");
+
+  st_reset();
+  mixer_process(&g_mixer, &g_ring, out, 1000);
+  for (int i = 0; i < 8; i++) st_play(22, 1.0f, -1, i);
+  mixer_process(&g_mixer, &g_ring, out, LEN);
+  check(st_peak(out, LEN) <= ALONG_CEILING, "play along: eight full-scale sounds at once stay under the ceiling");
+
+  st_reset();
+  mixer_process(&g_mixer, &g_ring, out, 1000);
+  st_play(21, 1.0f, -1, 1);
+  mixer_process(&g_mixer, &g_ring, out, 4000);
+  check(approx(out[2 * 3000], 0.001f * ALONG_MAKEUP * ALONG_CEILING, 1e-6f), "play along: quiet sound only gets the fixed lift");
+
+  atomic_store(&g_playAlong, 0);
+  float last = out[2 * 3999], jump = 0.0f;
+  mixer_process(&g_mixer, &g_ring, out, 4000);
+  for (uint32_t f = 0; f < 4000; f++) { jump = fmaxf(jump, fabsf(out[2 * f] - last)); last = out[2 * f]; }
+  check(jump < 1e-5f && approx(last, 0.001f, 1e-7f), "play along: switching off glides back to the plain sound");
+  st_reset();
+  for (int id = 20; id <= 22; id++) { g_sampleFree(g_owned[id].data, 0); g_owned[id].data = NULL; atomic_store(&g_slots[id].data, NULL); }
+}
+
 static int selftest(void) {
   enum { BLOCK = 128, BIG = ENGINE_RATE * 2 };
   static float out[BIG * CHANNELS];
@@ -1292,6 +1404,8 @@ static int selftest(void) {
     if (out[2 * f] != w || out[2 * f + 1] != w) exact = 0;
   }
   check(exact, "mono sample plays sample * gain exactly on both L and R");
+
+  selftest_play_along();
 
   st_reset();
   for (int i = 0; i < 9; i++) st_play(1, 0.01f, -1, 7);

@@ -10,6 +10,7 @@ import { t } from '../i18n/i18n';
 export interface SoundSettingsValues {
   kitId: string | null;
   master: number;
+  playAlong: boolean;
   pieces: Partial<Record<DrumPieceId, number>>;
   hihatThreshold: number;
   outputDeviceId: string | null;
@@ -19,6 +20,7 @@ export interface SoundSettingsValues {
 export const DEFAULT_SOUND_SETTINGS: SoundSettingsValues = {
   kitId: null,
   master: 0.8,
+  playAlong: false,
   pieces: {},
   hihatThreshold: 64,
   outputDeviceId: null,
@@ -37,6 +39,7 @@ export function parseSoundSettings(data: unknown): SoundSettingsValues {
   }
   if (isAudioEngineMode(d.audioEngine)) values.audioEngine = d.audioEngine;
   values.master = num(d.master, VOLUME, values.master);
+  values.playAlong = d.playAlong === true;
   values.hihatThreshold = Math.round(num(d.hihatThreshold, { min: 0, max: 127 }, values.hihatThreshold));
   if (isObj(d.pieces)) {
     const { pieces } = d;
@@ -144,7 +147,7 @@ export class SoundSettings {
     void this.refreshDevices();
 
     quick.appendChild(
-      this.row(
+      this.volumeRow(
         t('Master volume'),
         this.slider('master-volume', 0, 100, Math.round(this.values.master * 100), (v) => {
           this.values.master = v / 100;
@@ -152,13 +155,15 @@ export class SoundSettings {
       ),
     );
 
+    quick.appendChild(this.playAlongRow());
+
     const pieces = el('div', 'piece-volumes');
     for (const piece of DRUM_PIECES) {
       const input = this.slider('piece-volume', 0, 100, Math.round((this.values.pieces[piece.id] ?? 1) * 100), (v) => {
         this.values.pieces[piece.id] = v / 100;
       });
       input.dataset.piece = piece.id;
-      pieces.appendChild(this.row(piece.name, input));
+      pieces.appendChild(this.volumeRow(piece.name, input));
     }
     root.appendChild(pieces);
 
@@ -329,6 +334,47 @@ export class SoundSettings {
   private row(label: string, control: HTMLElement): HTMLElement {
     const row = el('label', 'sound-row');
     row.append(el('span', '', label), control);
+    return row;
+  }
+
+  private playAlongRow(): HTMLElement {
+    const label = t('Play along with music');
+    const help = t('Makes the drums sound fuller and leaves room for Spotify or YouTube, so they stop fighting. Soft and hard hits sound a little closer.');
+    const toggle = button('kc-switch play-along', '', () => {
+      this.values.playAlong = !this.values.playAlong;
+      show();
+      this.emit();
+    }, help);
+    toggle.setAttribute('role', 'switch');
+    toggle.setAttribute('aria-label', label);
+    toggle.appendChild(el('span', 'kc-switch-knob'));
+    const show = (): void => {
+      toggle.classList.toggle('on', this.values.playAlong);
+      toggle.setAttribute('aria-checked', String(this.values.playAlong));
+    };
+    show();
+    const row = el('div', 'sound-row play-along-row');
+    const text = el('span', '', `${label} `);
+    const info = el('span', 'info-tip', 'i');
+    info.title = help;
+    text.appendChild(info);
+    row.append(text, toggle);
+    return row;
+  }
+
+  private volumeRow(label: string, input: HTMLInputElement): HTMLElement {
+    const row = this.row(label, input);
+    row.classList.add('volume-row');
+    const readout = el('span', 'volume-readout');
+    // Screen readers get the value from the slider itself.
+    readout.setAttribute('aria-hidden', 'true');
+    const show = (): void => {
+      readout.textContent = `${input.value}%`;
+      input.setAttribute('aria-valuetext', readout.textContent);
+    };
+    show();
+    input.addEventListener('input', show);
+    row.appendChild(readout);
     return row;
   }
 

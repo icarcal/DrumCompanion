@@ -91,6 +91,8 @@ export const ptBR = {
   'Saved device not connected': 'O dispositivo salvo não está conectado',
   'Could not switch to that output device; using the system default.': 'Não foi possível mudar para essa saída; usando o padrão do sistema.',
   'Master volume': 'Volume geral',
+  'Play along with music': 'Tocar com música',
+  'Makes the drums sound fuller and leaves room for Spotify or YouTube, so they stop fighting. Soft and hard hits sound a little closer.': 'A bateria soa mais cheia e deixa espaço para o Spotify ou YouTube, para não brigarem. Batidas fracas e fortes soam um pouco mais próximas.',
   'Hi-hat open threshold': 'Ponto de abertura do chimbal',
   'Run pad setup again': 'Refazer configuração dos pads',
   Preset: 'Predefinição',

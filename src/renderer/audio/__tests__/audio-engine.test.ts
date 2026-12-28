@@ -11,6 +11,16 @@ class FakeParam {
 class FakeGain {
   gain = new FakeParam();
   connect = jest.fn();
+  disconnect = jest.fn();
+}
+class FakeNode {
+  threshold = new FakeParam();
+  knee = new FakeParam();
+  ratio = new FakeParam();
+  attack = new FakeParam();
+  release = new FakeParam();
+  curve: Float32Array | null = null;
+  connect = jest.fn();
 }
 class FakeSource {
   buffer: unknown = null;
@@ -27,6 +37,10 @@ class FakeCtx {
   sources: FakeSource[] = [];
   gains: FakeGain[] = [];
   createBufferSource() { const s = new FakeSource(); this.sources.push(s); return s; }
+  compressors: FakeNode[] = [];
+  shapers: FakeNode[] = [];
+  createDynamicsCompressor() { const n = new FakeNode(); this.compressors.push(n); return n; }
+  createWaveShaper() { const n = new FakeNode(); this.shapers.push(n); return n; }
   createGain() { const g = new FakeGain(); this.gains.push(g); return g; }
   decodeAudioData(data: ArrayBuffer) {
     return Promise.resolve({ tag: new Uint8Array(data)[0] });
@@ -147,6 +161,38 @@ describe('WebAudioEngine', () => {
     expect(openGain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, CHOKE_FADE_MS / 1000);
     expect(openSrc.stop).toHaveBeenCalledWith(CHOKE_FADE_MS / 1000);
     expect(ctx.sources[1].stop).not.toHaveBeenCalled();
+  });
+
+  it('play along sends hits through the compressor and never lets the output pass half scale', async () => {
+    const { ctx, engine } = await setup();
+    const master = ctx.gains[0];
+    engine.setPlayAlong(true);
+    engine.setPlayAlong(true);
+    expect(ctx.compressors).toHaveLength(1);
+    engine.play({ piece: 'snare', zone: 'head' }, 100);
+    expect(ctx.gains[ctx.gains.length - 1].connect).toHaveBeenCalledWith(ctx.compressors[0]);
+    const output = ctx.gains.find((g) => g.connect.mock.calls.some(([to]) => to === ctx.shapers[0]));
+    expect(output).toBeDefined();
+    expect(master.connect).toHaveBeenLastCalledWith(output);
+    expect(ctx.shapers[0].connect).toHaveBeenCalledWith(ctx.destination);
+    const curve = Array.from(ctx.shapers[0].curve!);
+    expect(Math.max(...curve.map(Math.abs))).toBeLessThanOrEqual(0.5);
+    expect(curve[(curve.length - 1) / 2]).toBeCloseTo(0);
+
+    engine.setPlayAlong(false);
+    expect(master.connect).toHaveBeenLastCalledWith(ctx.destination);
+    engine.play({ piece: 'snare', zone: 'head' }, 100);
+    expect(ctx.gains[ctx.gains.length - 1].connect).toHaveBeenCalledWith(master);
+  });
+
+  it('play along chosen before the first sound applies when the audio starts', async () => {
+    const ctx = new FakeCtx();
+    const engine = new WebAudioEngine(ctx as unknown as AudioContext, makeFetch().fn);
+    engine.setPlayAlong(true);
+    await engine.loadKit('a');
+    engine.play({ piece: 'snare', zone: 'head' }, 100);
+    expect(ctx.compressors).toHaveLength(1);
+    expect(ctx.gains[ctx.gains.length - 1].connect).toHaveBeenCalledWith(ctx.compressors[0]);
   });
 
   it('caps voices per sound at 8 and fades the oldest', async () => {
